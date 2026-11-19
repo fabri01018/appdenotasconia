@@ -28,7 +28,6 @@ import { useTaskActions } from '@/hooks/task-detail/useTaskActions';
 import { useTaskDetail } from '@/hooks/task-detail/useTaskDetail';
 import { useTaskEditing } from '@/hooks/task-detail/useTaskEditing';
 import { useTaskModals } from '@/hooks/task-detail/useTaskModals';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProjects } from '@/hooks/use-projects';
 import { useSectionsByProject } from '@/hooks/use-sections';
 import { useTags } from '@/hooks/use-tags';
@@ -38,7 +37,6 @@ import { descriptionToBlocks } from '@/lib/blocks-utils';
 export default function TaskDetailScreen() {
   const { taskId } = useLocalSearchParams();
   const router = useRouter();
-  const colorScheme = useColorScheme();
   const [viewMode, setViewMode] = useState('note');
   const [isTextMode, setIsTextMode] = useState(false);
   const [showAddSubtaskModal, setShowAddSubtaskModal] = useState(false);
@@ -197,14 +195,6 @@ export default function TaskDetailScreen() {
 
       <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 0 }}>
         <View style={styles.dateRow}>
-          <View style={styles.dateLeft}>
-            <Ionicons 
-              name="square-outline" 
-              size={18} 
-              color={colorScheme === 'dark' ? '#888' : '#666'} 
-            />
-            <ThemedText style={styles.dateText}>Date and repetition</ThemedText>
-          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TouchableOpacity 
                 onPress={() => setShowHierarchyModal(true)}
@@ -254,19 +244,18 @@ export default function TaskDetailScreen() {
               title={editing.title}
               onTitleChange={editing.setTitle}
               saveStatus={editing.titleSaveStatus}
+              onFocus={blocksApi.handleTitleFocus}
             />
 
             <TaskBlocksSection 
               loading={blocksApi.loading}
               blocks={blocksApi.blocks}
-              editingIndex={blocksApi.editingIndex}
-              editValue={blocksApi.editValue}
+              focusedBlockId={blocksApi.focusedBlockId}
+              pendingFocusId={blocksApi.pendingFocusId}
+              onClearPendingFocus={blocksApi.clearPendingFocus}
               saveStatus={blocksApi.saveStatus}
-              onEdit={blocksApi.handleEdit}
               onSave={blocksApi.handleSave}
               onAddBlock={blocksApi.addBlock}
-              onAddToggleBlock={blocksApi.addToggleBlock}
-              onAddCheckBlock={blocksApi.addCheckBlock}
               onDeleteBlock={blocksApi.deleteBlock}
               onEnterPress={blocksApi.handleEnterPress}
               onTextChange={blocksApi.handleTextChange}
@@ -275,6 +264,9 @@ export default function TaskDetailScreen() {
               onAddChildToggle={blocksApi.addChildToggle}
               onBackspaceOnEmpty={blocksApi.handleBackspaceOnEmpty}
               onCheckToggle={blocksApi.handleCheckToggle}
+              onBlockFocus={blocksApi.handleBlockFocus}
+              onBlockBlur={blocksApi.handleBlockBlur}
+              onSelectionChange={blocksApi.handleSelectionChange}
             >
               <TaskTagsDisplay 
                 tags={tags} 
@@ -379,8 +371,8 @@ export default function TaskDetailScreen() {
       {viewMode === 'note' && !isTextMode && (
         <EditingToolbar 
           visible={true}
-          onAddToggleBlock={() => blocksApi.addToggleBlock(null)}
-          onAddCheckBlock={() => blocksApi.addCheckBlock(null)}
+          onAddToggleBlock={() => blocksApi.insertBlockFromToolbar('toggle')}
+          onAddCheckBlock={() => blocksApi.insertBlockFromToolbar('check')}
           onInsertTab={blocksApi.handleInsertTab}
         />
       )}

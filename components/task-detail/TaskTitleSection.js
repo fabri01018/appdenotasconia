@@ -8,6 +8,7 @@ export default function TaskTitleSection({
   title, 
   onTitleChange,
   saveStatus,
+  onFocus,
 }) {
   const colorScheme = useColorScheme();
   const [isFocused, setIsFocused] = useState(false);
@@ -39,7 +40,10 @@ export default function TaskTitleSection({
           style={getInputStyle()}
           value={title}
           onChangeText={onTitleChange}
-          onFocus={() => setIsFocused(true)}
+          onFocus={() => {
+            setIsFocused(true);
+            onFocus?.();
+          }}
           onBlur={() => setIsFocused(false)}
           placeholder="Task title..."
           placeholderTextColor={colorScheme === 'dark' ? '#666' : '#999'}

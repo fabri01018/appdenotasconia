@@ -174,8 +174,6 @@ export default function AddTaskModal({ visible, onClose, projectId, projectName,
       setShowProjects(false);
       setSelectedProjectId(projectId ? parseInt(projectId) : null);
       onClose();
-      
-      Alert.alert('Success', 'Task created successfully!');
     } catch (error) {
       Alert.alert('Error', 'Failed to create task');
       console.error('Error creating task:', error);

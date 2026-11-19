@@ -226,10 +226,6 @@ export default function ProjectDetailView({ projectId }) {
       const tagsMap = await getTagsForTasks(taskIds);
       setTagsByTaskId(tagsMap);
 
-      Alert.alert(
-        'Success',
-        selectedTasks.length === 1 ? 'Tag added to task successfully' : 'Tag added to tasks successfully'
-      );
       exitMultiSelect();
       setShowTagSelectionModal(false);
     } catch (error) {

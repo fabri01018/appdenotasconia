@@ -3,22 +3,20 @@ import BlockItem from '@/components/blocks/BlockItem';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useRef } from 'react';
-import { ActivityIndicator, Platform, ScrollView, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { ActivityIndicator, Keyboard, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { styles } from './task-detail-styles';
 
-export default function TaskBlocksSection({ 
+export default function TaskBlocksSection({
   loading,
   blocks,
-  editingIndex,
-  editValue,
+  focusedBlockId,
+  pendingFocusId,
+  onClearPendingFocus,
   saveStatus,
-  onEdit,
   onSave,
   onAddBlock,
-  onAddToggleBlock,
-  onAddCheckBlock,
   onDeleteBlock,
   onEnterPress,
   onTextChange,
@@ -27,6 +25,10 @@ export default function TaskBlocksSection({
   onAddChildToggle,
   onBackspaceOnEmpty,
   onCheckToggle,
+  onBlockFocus,
+  onBlockBlur,
+  onSelectionChange,
+  keyboardHeight = 0,
   headerComponent,
   children,
 }) {
@@ -34,90 +36,109 @@ export default function TaskBlocksSection({
   const insets = useSafeAreaInsets();
   const inputRefs = useRef({});
   const scrollViewRef = useRef(null);
-  const scrollY = useRef(0); // Track current scroll position
-  const TOOLBAR_HEIGHT = 32; // Height of the editing toolbar
-  const KEYBOARD_OFFSET = 20; // Extra offset to ensure input is visible above keyboard
+  const scrollY = useRef(0);
+  const keyboardHeightRef = useRef(keyboardHeight);
+  const TOOLBAR_HEIGHT = 32;
 
-  // Track scroll position for better scroll-into-view calculations
+  useEffect(() => {
+    keyboardHeightRef.current = keyboardHeight;
+  }, [keyboardHeight]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      keyboardHeightRef.current = e.endCoordinates?.height || 0;
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      keyboardHeightRef.current = 0;
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // Focus the pending block after Enter / toolbar insert (no autoFocus remount)
+  useEffect(() => {
+    if (!pendingFocusId) return;
+    const focusId = pendingFocusId;
+    const frame = requestAnimationFrame(() => {
+      const input = inputRefs.current[focusId];
+      if (input && typeof input.focus === 'function') {
+        input.focus();
+      }
+      onClearPendingFocus?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingFocusId, blocks, onClearPendingFocus]);
+
   const handleScroll = (event) => {
     scrollY.current = event.nativeEvent.contentOffset.y;
   };
 
-  // Handle keyboard events
-  const handleKeyPress = (e, path) => {
+  const handleKeyPress = (e, blockId) => {
     const key = e.nativeEvent.key;
-    
-    if (key === 'Enter' && Platform.OS === 'web') {
-      onEnterPress(path);
-    }
-    
-    // Handle backspace/delete when content is empty (second backspace deletes block)
-    if ((key === 'Backspace' || key === 'Delete')) {
-      if (onBackspaceOnEmpty(path)) {
-        // Block was deleted, prevent default behavior
-        return;
-      }
+    if ((key === 'Backspace' || key === 'Delete') && onBackspaceOnEmpty?.(blockId)) {
+      return;
     }
   };
 
-  // Helper to get input ref key from path
-  const getInputRefKey = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    return pathArray.join('-');
-  };
+  // Scroll only when the focused input is occluded by the keyboard
+  const handleInputFocus = (blockId, inputRef) => {
+    onBlockFocus?.(blockId);
 
-  // Handle input focus - scroll the input into view intelligently
-  const handleInputFocus = (path, inputRef) => {
-    if (!scrollViewRef.current || !inputRef) {
+    if (!scrollViewRef.current || !inputRef?.measure) {
       return;
     }
 
-    // Use a slight delay to allow the keyboard to start appearing
-    // iOS keyboard animates faster than Android
-    const delay = Platform.OS === 'ios' ? 100 : 350;
+    const runMeasure = () => {
+      if (!scrollViewRef.current || !inputRef?.measure) return;
 
-    setTimeout(() => {
-      if (!scrollViewRef.current || !inputRef) {
-        return;
-      }
+      inputRef.measure((x, y, width, height, pageX, pageY) => {
+        if (!scrollViewRef.current) return;
 
-      // Use measure to get page coordinates and calculate relative position
-      if (inputRef.measure) {
-        inputRef.measure((x, y, width, height, pageX, pageY) => {
+        scrollViewRef.current.measure((sx, sy, swidth, sheight, spageX, spageY) => {
           if (!scrollViewRef.current) return;
-          
-          // Measure the ScrollView to get its position and visible height
-          scrollViewRef.current.measure((sx, sy, swidth, sheight, spageX, spageY) => {
-            if (!scrollViewRef.current) return;
-            
-            // Calculate relative Y position within the ScrollView's viewport
-            const relativeY = pageY - spageY;
-            
-            // 1. SMART CHECK: If the line is already in a good spot (top 15% to 40% of viewport),
-            // don't move it. This prevents disorienting jumps when clicking already-visible lines.
-            if (relativeY > 80 && relativeY < sheight * 0.4) {
-              return;
-            }
-            
-            // 2. ERGONOMIC TARGET: Position the input about 20% down the visible area
-            // This leaves room for context above and ensures it's well above the keyboard.
-            const targetY = sheight * 0.20;
-            
-            // 3. ABSOLUTE CALCULATION: Combine current scroll + relative offset - target offset
-            const targetScroll = scrollY.current + relativeY - targetY;
-            
-            // Scroll to the calculated position
-            scrollViewRef.current.scrollTo({
-              y: Math.max(0, targetScroll),
-              animated: true,
-            });
+
+          const kb = keyboardHeightRef.current || 0;
+          const visibleBottom = spageY + sheight - kb - TOOLBAR_HEIGHT - insets.bottom;
+          const inputBottom = pageY + height;
+          const inputTop = pageY;
+          const visibleTop = spageY + 8;
+
+          // Already fully visible above the keyboard → do not scroll
+          if (inputTop >= visibleTop && inputBottom <= visibleBottom - 8) {
+            return;
+          }
+
+          const relativeY = pageY - spageY;
+          let targetScroll = scrollY.current;
+
+          if (inputBottom > visibleBottom - 8) {
+            // Push up just enough to clear the keyboard
+            const overflow = inputBottom - (visibleBottom - 8);
+            targetScroll = scrollY.current + overflow;
+          } else if (inputTop < visibleTop) {
+            targetScroll = scrollY.current + (inputTop - visibleTop);
+          }
+
+          scrollViewRef.current.scrollTo({
+            y: Math.max(0, targetScroll),
+            animated: true,
           });
         });
-      }
-    }, delay);
+      });
+    };
+
+    // Measure after the current focus/layout pass; driven by focus event, not a fixed OS delay
+    requestAnimationFrame(() => {
+      requestAnimationFrame(runMeasure);
+    });
   };
 
-  // Loading state
   if (loading) {
     return (
       <View style={styles.descriptionSection}>
@@ -128,12 +149,11 @@ export default function TaskBlocksSection({
     );
   }
 
-  // Padding for the toolbar at the bottom (always visible)
   const bottomPadding = TOOLBAR_HEIGHT + insets.bottom + 20;
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView 
+      <ScrollView
         ref={scrollViewRef}
         style={styles.descriptionSection}
         keyboardShouldPersistTaps="handled"
@@ -144,8 +164,7 @@ export default function TaskBlocksSection({
       >
         <View style={{ paddingVertical: 8 }}>
           {headerComponent}
-          
-          {/* Blocks Editor */}
+
           <View>
             {blocks.length === 0 ? (
               <View style={{ paddingVertical: 40, alignItems: 'center' }}>
@@ -156,13 +175,11 @@ export default function TaskBlocksSection({
             ) : (
               blocks.map((block, index) => (
                 <BlockItem
-                  key={index}
+                  key={block.id || index}
                   block={block}
                   path={index}
                   depth={0}
-                  isEditing={editingIndex}
-                  editValue={editValue}
-                  onEdit={onEdit}
+                  focusedBlockId={focusedBlockId}
                   onSave={onSave}
                   onDelete={onDeleteBlock}
                   onTextChange={onTextChange}
@@ -174,7 +191,7 @@ export default function TaskBlocksSection({
                   onBackspaceOnEmpty={onBackspaceOnEmpty}
                   onCheckToggle={onCheckToggle}
                   inputRef={(ref, key) => {
-                    const refKey = key || getInputRefKey(index);
+                    const refKey = key || block.id || String(index);
                     if (ref) {
                       inputRefs.current[refKey] = ref;
                     } else {
@@ -182,32 +199,32 @@ export default function TaskBlocksSection({
                     }
                   }}
                   onFocus={handleInputFocus}
+                  onBlur={onBlockBlur}
+                  onSelectionChange={onSelectionChange}
                 />
               ))
             )}
-            
-            {/* Add Block Button - Only show when no blocks exist */}
+
             {blocks.length === 0 && (
               <View style={{ marginTop: 8 }}>
                 <AddBlockButton onPress={() => onAddBlock(null)} />
               </View>
             )}
           </View>
-          
-          {/* Save Status Indicator */}
+
           {saveStatus && (
             <View style={[styles.saveStatusIndicator, { top: 12, right: 4 }]}>
               {saveStatus.isSaving && (
-                <ActivityIndicator 
-                  size="small" 
-                  color={colorScheme === 'dark' ? '#888' : '#666'} 
+                <ActivityIndicator
+                  size="small"
+                  color={colorScheme === 'dark' ? '#888' : '#666'}
                 />
               )}
               {saveStatus.lastSaved && !saveStatus.isSaving && (
                 <Ionicons
                   name="checkmark-circle"
                   size={16}
-                  color={colorScheme === 'dark' ? '#4CAF50' : '#4CAF50'}
+                  color="#4CAF50"
                 />
               )}
               {saveStatus.error && !saveStatus.isSaving && (
@@ -220,10 +237,9 @@ export default function TaskBlocksSection({
             </View>
           )}
         </View>
-        
+
         {children}
       </ScrollView>
     </View>
   );
 }
-

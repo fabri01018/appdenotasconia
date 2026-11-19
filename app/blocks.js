@@ -5,24 +5,22 @@ import { blocksStyles } from '@/components/blocks/blocks-styles';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useBlocks } from '@/hooks/use-blocks';
-import React, { useRef } from 'react';
-import { ActivityIndicator, Platform, ScrollView, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
 
 export default function BlocksScreen() {
   const inputRefs = useRef({});
-  
-  // Use the custom hook for blocks management
+
   const {
     task,
     loading,
     blocks,
-    editingIndex,
-    editValue,
+    focusedBlockId,
+    pendingFocusId,
+    clearPendingFocus,
     saveStatus,
-    handleEdit,
     handleSave,
     addBlock,
-    addToggleBlock,
     deleteBlock,
     handleEnterPress,
     handleTextChange,
@@ -31,30 +29,19 @@ export default function BlocksScreen() {
     addChildToggle,
     handleBackspaceOnEmpty,
     handleCheckToggle,
+    handleBlockFocus,
+    handleBlockBlur,
+    handleSelectionChange,
   } = useBlocks('project', 'test');
 
-  const handleKeyPress = (e, path) => {
-    const key = e.nativeEvent.key;
-    
-    if (key === 'Enter' && Platform.OS === 'web') {
-      handleEnterPress(path);
+  useEffect(() => {
+    if (!pendingFocusId) return;
+    const input = inputRefs.current[pendingFocusId];
+    if (input && typeof input.focus === 'function') {
+      input.focus();
     }
-    
-    // Handle backspace/delete when content is empty (second backspace deletes block)
-    // Note: This is mainly for web. On mobile, deletion is handled in handleTextChange
-    if ((key === 'Backspace' || key === 'Delete')) {
-      if (handleBackspaceOnEmpty(path)) {
-        // Block was deleted, prevent default behavior
-        return;
-      }
-    }
-  };
-
-  // Helper to get input ref key from path
-  const getInputRefKey = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    return pathArray.join('-');
-  };
+    clearPendingFocus?.();
+  }, [pendingFocusId, blocks, clearPendingFocus]);
 
   if (loading) {
     return (
@@ -82,9 +69,10 @@ export default function BlocksScreen() {
   return (
     <ThemedView style={blocksStyles.container}>
       <BlocksHeader task={task} saveStatus={saveStatus} />
-      <ScrollView 
+      <ScrollView
         style={blocksStyles.scrollView}
         contentContainerStyle={blocksStyles.scrollContent}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={blocksStyles.editor}>
           {blocks.length === 0 ? (
@@ -96,17 +84,14 @@ export default function BlocksScreen() {
           ) : (
             blocks.map((block, index) => (
               <BlockItem
-                key={index}
+                key={block.id || index}
                 block={block}
                 path={index}
                 depth={0}
-                isEditing={editingIndex}
-                editValue={editValue}
-                onEdit={handleEdit}
+                focusedBlockId={focusedBlockId}
                 onSave={handleSave}
                 onDelete={deleteBlock}
                 onTextChange={handleTextChange}
-                onKeyPress={handleKeyPress}
                 onEnterPress={handleEnterPress}
                 onToggle={handleToggle}
                 onAddChildBlock={addChildBlock}
@@ -114,13 +99,16 @@ export default function BlocksScreen() {
                 onBackspaceOnEmpty={handleBackspaceOnEmpty}
                 onCheckToggle={handleCheckToggle}
                 inputRef={(ref, key) => {
-                  const refKey = key || getInputRefKey(index);
+                  const refKey = key || block.id || String(index);
                   if (ref) {
                     inputRefs.current[refKey] = ref;
                   } else {
                     delete inputRefs.current[refKey];
                   }
                 }}
+                onFocus={(blockId) => handleBlockFocus(blockId)}
+                onBlur={handleBlockBlur}
+                onSelectionChange={handleSelectionChange}
               />
             ))
           )}

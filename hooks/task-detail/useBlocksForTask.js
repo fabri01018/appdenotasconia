@@ -1,12 +1,18 @@
 import { useDebouncedAutoSave } from '@/hooks/task-detail/useDebouncedAutoSave';
 import { useDatabase } from '@/hooks/use-database';
 import {
-    isEditingBlock,
     shouldDeleteOnBackspace,
     shouldEnterEmptyState,
     shouldExitEmptyState,
 } from '@/lib/blocks-deletion-utils';
-import { blocksToDescription, descriptionToBlocks } from '@/lib/blocks-utils';
+import {
+    blocksContentKey,
+    blocksToDescription,
+    createBlockId,
+    descriptionToBlocks,
+    ensureBlockIds,
+    findBlockLocationById,
+} from '@/lib/blocks-utils';
 import { getTaskById, updateTask } from '@/repositories/tasks';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -23,33 +29,48 @@ export function useBlocksForTask(taskId, task, setTask) {
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState(true);
   const [blocks, setBlocks] = useState([]);
-  const [savedBlocksKey, setSavedBlocksKey] = useState('[]');
-  const [editingIndex, setEditingIndex] = useState(null);
-  const [editValue, setEditValue] = useState('');
-  const [isEmptyState, setIsEmptyState] = useState(false); // Track if block is in empty state (ready for deletion)
-  const prevEditValueRef = useRef(''); // Track previous edit value to detect backspace on empty
-  const isSavingBlocksRef = useRef(false); // Track whether saveBlocks is running
-  const isDeletingRef = useRef(false); // Track if a block is currently being deleted to prevent race conditions
-  const isSwitchingBlocksRef = useRef(false); // Track if we are switching between blocks
+  const [savedBlocksKey, setSavedBlocksKey] = useState('');
+  const [focusedBlockId, setFocusedBlockId] = useState(null);
+  const [pendingFocusId, setPendingFocusId] = useState(null);
+  const [isEmptyState, setIsEmptyState] = useState(false);
 
-  // Helper function to recursively set isOpen: false for all toggle blocks
-  const resetToggleStates = (blocks) => {
-    return blocks.map(block => {
+  const prevContentByIdRef = useRef({});
+  const isSavingBlocksRef = useRef(false);
+  const isDeletingRef = useRef(false);
+  const lastEditContextRef = useRef({
+    blockId: null,
+    source: null,
+    selection: { start: 0, end: 0 },
+  });
+  const selectionByBlockIdRef = useRef({});
+  const blocksRef = useRef(blocks);
+  const focusedBlockIdRef = useRef(focusedBlockId);
+  const lastInitializedTaskIdRef = useRef(null);
+
+  useEffect(() => {
+    blocksRef.current = blocks;
+  }, [blocks]);
+
+  useEffect(() => {
+    focusedBlockIdRef.current = focusedBlockId;
+  }, [focusedBlockId]);
+
+  const resetToggleStates = (list) => {
+    return list.map((block) => {
       if (block.type === 'toggle') {
         return {
           ...block,
           isOpen: false,
-          children: block.children ? resetToggleStates(block.children) : []
+          children: block.children ? resetToggleStates(block.children) : [],
         };
       }
       return block;
     });
   };
 
-  // Helper function to find block by path (array of indices: [0, 1] = first block's second child)
-  const findBlockByPath = (blocks, path) => {
+  const findBlockByPath = (list, path) => {
     if (!path || path.length === 0) return null;
-    let current = blocks;
+    let current = list;
     for (let i = 0; i < path.length; i++) {
       const index = path[i];
       if (!current || !Array.isArray(current) || index >= current.length) {
@@ -63,11 +84,10 @@ export function useBlocksForTask(taskId, task, setTask) {
     return null;
   };
 
-  // Helper function to get parent array for a path
-  const getParentArray = (blocks, path) => {
-    if (!path || path.length === 0) return blocks;
-    if (path.length === 1) return blocks;
-    let current = blocks;
+  const getParentArray = (list, path) => {
+    if (!path || path.length === 0) return list;
+    if (path.length === 1) return list;
+    let current = list;
     for (let i = 0; i < path.length - 1; i++) {
       const index = path[i];
       if (!current || !Array.isArray(current) || index >= current.length) {
@@ -77,114 +97,113 @@ export function useBlocksForTask(taskId, task, setTask) {
       if (block.type === 'toggle') {
         current = block.children || (block.children = []);
       } else {
-        return null; // Regular blocks can't have children
+        return null;
       }
     }
     return current;
   };
 
-  // Helper function to create a deep copy of blocks
-  const deepCopyBlocks = (blocks) => {
-    return blocks.map(block => {
+  const deepCopyBlocks = (list) => {
+    return list.map((block) => {
       if (block.type === 'toggle') {
         return {
           ...block,
-          children: block.children ? deepCopyBlocks(block.children) : []
+          children: block.children ? deepCopyBlocks(block.children) : [],
         };
       }
       return { ...block };
     });
   };
 
-  // Track the last initialized task ID to avoid re-parsing on every task update
-  const lastInitializedTaskIdRef = useRef(null);
+  const updateLastEditContext = (blockId, source = 'block', selection) => {
+    const nextSelection =
+      selection ||
+      selectionByBlockIdRef.current[blockId] ||
+      lastEditContextRef.current.selection ||
+      { start: 0, end: 0 };
+    lastEditContextRef.current = {
+      blockId,
+      source,
+      selection: nextSelection,
+    };
+  };
 
-  // Initialize blocks from task when task ID changes (new task loaded)
-  // This should only run when switching to a different task, not when the same task updates
+  const requestFocus = (blockId) => {
+    if (!blockId) return;
+    setPendingFocusId(blockId);
+    setFocusedBlockId(blockId);
+    updateLastEditContext(blockId, 'block');
+  };
+
+  const clearPendingFocus = () => {
+    setPendingFocusId(null);
+  };
+
+  // Initialize blocks from task when task ID changes
   useEffect(() => {
     if (!isInitialized || !taskId) {
       setLoading(true);
       return;
     }
-    
-    // Only initialize if this is a new task (task ID changed)
+
     if (lastInitializedTaskIdRef.current === taskId) {
-      return; // Already initialized for this task
+      return;
     }
-    
+
     if (!task) {
       setLoading(true);
       setBlocks([]);
-      setSavedBlocksKey('[]');
+      setSavedBlocksKey('');
       return;
     }
-    
+
     try {
       setLoading(false);
-      // Parse blocks from task description
       const parsedBlocks = descriptionToBlocks(task.description || '');
-      // Ensure all toggle blocks have isOpen: false and children arrays when loading
       const blocksWithToggleState = resetToggleStates(parsedBlocks);
-      const normalizedBlocks = blocksWithToggleState.length > 0 ? blocksWithToggleState : [];
+      const normalizedBlocks = ensureBlockIds(
+        blocksWithToggleState.length > 0 ? blocksWithToggleState : []
+      );
       setBlocks(normalizedBlocks);
-      setSavedBlocksKey(JSON.stringify(normalizedBlocks));
+      setSavedBlocksKey(blocksContentKey(normalizedBlocks));
+      setFocusedBlockId(null);
+      setPendingFocusId(null);
       lastInitializedTaskIdRef.current = taskId;
     } catch (error) {
       console.error('Error parsing blocks from task:', error);
       setBlocks([]);
-      setSavedBlocksKey('[]');
+      setSavedBlocksKey('');
       setLoading(false);
       lastInitializedTaskIdRef.current = taskId;
     }
   }, [taskId, task, isInitialized]);
 
-  // Sync blocks when task description changes externally (e.g., from AI processing)
-  // This effect handles cases where the task description is updated outside of blocks editing
+  // Sync blocks when task description changes externally
   useEffect(() => {
     if (!task || !taskId || !isInitialized) return;
-    
-    if (isSavingBlocksRef.current) {
-      return;
-    }
+    if (isSavingBlocksRef.current) return;
+    if (isDeletingRef.current) return;
+    if (focusedBlockIdRef.current) return;
 
-    // Don't sync if we're currently deleting a block
-    if (isDeletingRef.current) {
-      return;
-    }
-    
-    // Don't sync if we're currently switching between blocks
-    // This prevents reverting changes when editingIndex momentarily becomes null during switch
-    if (isSwitchingBlocksRef.current) {
-      return;
-    }
-    
-    // Don't sync if we're currently editing - let the user finish their edit
-    if (editingIndex !== null) return;
-    
-    const currentDescription = blocksToDescription(blocks);
+    const currentDescription = blocksToDescription(blocksRef.current);
     const taskDescription = task.description || '';
-    
-    // Only update if task description changed externally and doesn't match current blocks
-    // This prevents re-parsing when we save our own changes (which would match)
+
     if (currentDescription === taskDescription) {
       return;
     }
 
-    if (currentDescription !== taskDescription) {
-      const parsedBlocks = descriptionToBlocks(taskDescription);
-      const blocksWithToggleState = resetToggleStates(parsedBlocks);
-      const normalizedBlocks = blocksWithToggleState.length > 0 ? blocksWithToggleState : [];
-      setBlocks(normalizedBlocks);
-      setSavedBlocksKey(JSON.stringify(normalizedBlocks));
-    }
-    // Note: blocks is intentionally not in dependencies to avoid circular updates
-    // This effect should only run when task.description changes externally
-  }, [task?.description, taskId, isInitialized, editingIndex]); // React to task description and editing state changes
+    const parsedBlocks = descriptionToBlocks(taskDescription);
+    const blocksWithToggleState = resetToggleStates(parsedBlocks);
+    const normalizedBlocks = ensureBlockIds(
+      blocksWithToggleState.length > 0 ? blocksWithToggleState : []
+    );
+    setBlocks(normalizedBlocks);
+    setSavedBlocksKey(blocksContentKey(normalizedBlocks));
+  }, [task?.description, taskId, isInitialized, focusedBlockId]);
 
-  // Save blocks to task description
   const saveBlocks = async (blocksToSave) => {
     if (!task) return;
-    
+
     const description = blocksToDescription(blocksToSave);
     isSavingBlocksRef.current = true;
     try {
@@ -194,8 +213,7 @@ export function useBlocksForTask(taskId, task, setTask) {
         title: task.title,
         description: description,
       });
-      
-      // Reload task to get updated data and update the shared task state
+
       const updatedTask = await getTaskById(parseInt(taskId));
       if (updatedTask) {
         setTask(updatedTask);
@@ -205,155 +223,103 @@ export function useBlocksForTask(taskId, task, setTask) {
           queryClient.invalidateQueries({ queryKey: ['tasks', task.project_id] });
         }
       }
-      
-      setSavedBlocksKey(JSON.stringify(blocksToSave));
+
+      setSavedBlocksKey(blocksContentKey(blocksToSave));
     } finally {
-      // Small delay before releasing lock to ensure all effects have processed
-      setTimeout(() => {
+      // Release lock after React has processed task update effects
+      Promise.resolve().then(() => {
         isSavingBlocksRef.current = false;
-      }, 100);
+      });
     }
   };
 
-  // Convert blocks array to string for comparison
-  const blocksKey = JSON.stringify(blocks);
+  const blocksKey = blocksContentKey(blocks);
 
-  // Auto-save blocks when they change
   const saveStatus = useDebouncedAutoSave(
     blocksKey,
     savedBlocksKey,
     async () => {
-      await saveBlocks(blocks);
+      await saveBlocks(blocksRef.current);
     },
     1500
   );
 
-  // Block operations
-  // Path can be a number (for top-level) or array (for nested) like [0, 1]
-  const handleEdit = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    
-    // If we're already editing a different block, save it first
-    if (editingIndex !== null && 
-        (!Array.isArray(editingIndex) || 
-         editingIndex.length !== pathArray.length || 
-         !editingIndex.every((val, idx) => val === pathArray[idx]))) {
-      
-      isSwitchingBlocksRef.current = true; // Signal that we are switching blocks
-      handleSave(editingIndex);
-      // Note: handleSave updates blocks state, but we need to wait a tick for state to update
-      // So we'll read from blocks after a brief delay, or use the updatedBlocks from handleSave
+  const createEmptyBlock = (type = 'block') => {
+    if (type === 'toggle') {
+      return { id: createBlockId(), type: 'toggle', content: '', isOpen: false, children: [] };
     }
-    
-    // Now start editing the new block
-    // Use setTimeout to ensure the save state update has been processed
-    // But use a very short delay (0ms) to let React process the state update
-    setTimeout(() => {
-      const block = findBlockByPath(blocks, pathArray);
-      if (block) {
-        setEditingIndex(pathArray);
-        setEditValue(block.content);
-        prevEditValueRef.current = block.content; // Initialize previous value
-        // Reset empty state when starting to edit
-        setIsEmptyState(false);
-      }
-      isSwitchingBlocksRef.current = false; // Reset switching flag
-    }, 0);
+    if (type === 'check') {
+      return { id: createBlockId(), type: 'check', content: '', checked: false };
+    }
+    if (type === 'bullet') {
+      return { id: createBlockId(), type: 'bullet', content: '' };
+    }
+    if (type === 'header') {
+      return { id: createBlockId(), type: 'header', content: '', level: 1 };
+    }
+    return { id: createBlockId(), type: 'block', content: '' };
   };
 
-  const handleSave = (path) => {
-    if (isDeletingRef.current) {
-      return;
+  const handleBlockFocus = (blockId) => {
+    setFocusedBlockId(blockId);
+    updateLastEditContext(blockId, 'block');
+    const location = findBlockLocationById(blocksRef.current, blockId);
+    prevContentByIdRef.current[blockId] = location?.block?.content || '';
+    setIsEmptyState((location?.block?.content || '').trim() === '');
+  };
+
+  const handleBlockBlur = (blockId) => {
+    if (isDeletingRef.current) return;
+
+    // Keep lastEditContext for toolbar inserts; only clear focused UI state
+    // when this block is still the focused one (focus may already have moved).
+    if (focusedBlockIdRef.current === blockId) {
+      setFocusedBlockId(null);
     }
-    const pathArray = Array.isArray(path) ? path : [path];
-    const updatedBlocks = deepCopyBlocks(blocks);
-    const block = findBlockByPath(updatedBlocks, pathArray);
-    
-    if (!block) return;
-    
-    let contentToSave = editValue;
-    const originalContent = block.content;
-    const originalType = block.type;
-    const hadTogglePrefix = contentToSave.startsWith('> ');
-    
-    // Check if user manually typed "> " prefix (for converting regular blocks to toggles)
-    if (hadTogglePrefix) {
-      // Strip the prefix from content
-      contentToSave = contentToSave.substring(2);
-      
-      // Convert to toggle block if it's currently a regular block
-      if (block.type === 'block') {
-        // Replace the block with a toggle
-        const parentArray = getParentArray(updatedBlocks, pathArray);
-        const index = pathArray[pathArray.length - 1];
-        if (parentArray) {
-          parentArray[index] = {
-            type: 'toggle',
-            content: contentToSave,
-            isOpen: false,
-            children: []
-          };
-        }
-      } else {
-        // It's already a toggle, just update content
-        block.content = contentToSave;
-      }
-    } else {
-      // No prefix, just update content
-      block.content = contentToSave;
-    }
-    
-    // Check if content actually changed (compare final saved content with original)
-    // Also check if type changed (block -> toggle conversion)
-    const contentChanged = originalContent !== block.content || 
-                          (hadTogglePrefix && originalType === 'block');
-    
-    setBlocks(updatedBlocks);
-    setEditingIndex(null);
-    setIsEmptyState(false); // Reset empty state after saving
-    
-    // If content changed, force an immediate save (bypass debounce)
-    // This ensures changes are saved when clicking away from a block
-    if (contentChanged) {
-      // Set saving flag IMMEDIATELY to prevent sync effect from reparsing
-      // This must happen before setTimeout to guard against race conditions
+    setIsEmptyState(false);
+
+    // Content is already in blocks state; flush save if dirty
+    const currentKey = blocksContentKey(blocksRef.current);
+    if (currentKey !== savedBlocksKey) {
       isSavingBlocksRef.current = true;
-      
-      // Update savedBlocksKey immediately to prevent auto-save from triggering
-      const updatedBlocksKey = JSON.stringify(updatedBlocks);
-      setSavedBlocksKey(updatedBlocksKey);
-      
-      // Save immediately with the updated blocks, bypassing the debounce
-      // Use setTimeout to ensure state updates are processed first
-      setTimeout(async () => {
-        try {
-          await saveBlocks(updatedBlocks);
-        } catch (error) {
-          console.error('[Blocks] Error saving blocks on blur:', error);
-          // If save fails, revert savedBlocksKey to the previous saved state
-          // This will allow the auto-save hook to retry
-          const previousSavedKey = JSON.stringify(descriptionToBlocks(task?.description || ''));
-          setSavedBlocksKey(previousSavedKey);
-          // Reset saving flag on error
-          isSavingBlocksRef.current = false;
-        }
-      }, 0);
+      setSavedBlocksKey(currentKey);
+      saveBlocks(blocksRef.current).catch((error) => {
+        console.error('[Blocks] Error saving blocks on blur:', error);
+        isSavingBlocksRef.current = false;
+      });
     }
   };
 
-  // Update all blocks at once (e.g. from Text Edit Mode)
+  const handleSelectionChange = (blockId, selection) => {
+    if (!blockId || !selection) return;
+    selectionByBlockIdRef.current[blockId] = selection;
+    if (lastEditContextRef.current.blockId === blockId) {
+      lastEditContextRef.current = {
+        ...lastEditContextRef.current,
+        selection,
+      };
+    }
+  };
+
+  const handleTitleFocus = () => {
+    lastEditContextRef.current = {
+      ...lastEditContextRef.current,
+      source: 'title',
+    };
+  };
+
   const updateAllBlocks = async (newBlocks) => {
-    setBlocks(newBlocks);
-    setEditingIndex(null);
-    setEditValue("");
-    
-    // Force immediate save
+    const normalized = ensureBlockIds(newBlocks || []);
+    setBlocks(normalized);
+    setFocusedBlockId(null);
+    setPendingFocusId(null);
+
     isSavingBlocksRef.current = true;
-    const updatedBlocksKey = JSON.stringify(newBlocks);
-    setSavedBlocksKey(updatedBlocksKey);
-    
+    const key = blocksContentKey(normalized);
+    setSavedBlocksKey(key);
+
     try {
-      await saveBlocks(newBlocks);
+      await saveBlocks(normalized);
     } catch (error) {
       console.error('[Blocks] Error saving all blocks:', error);
       isSavingBlocksRef.current = false;
@@ -361,415 +327,436 @@ export function useBlocksForTask(taskId, task, setTask) {
   };
 
   const addBlock = (parentPath = null) => {
-    const updatedBlocks = deepCopyBlocks(blocks);
-    
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const newBlock = createEmptyBlock('block');
+
     if (parentPath === null) {
-      // Add to top level
-      const newBlock = { type: "block", content: "" };
       updatedBlocks.push(newBlock);
-      setBlocks(updatedBlocks);
-      setEditingIndex([updatedBlocks.length - 1]);
-      setEditValue("");
     } else {
-      // Add as child of parent toggle
       const pathArray = Array.isArray(parentPath) ? parentPath : [parentPath];
       const parentBlock = findBlockByPath(updatedBlocks, pathArray);
-      
-      if (parentBlock && parentBlock.type === 'toggle') {
-        if (!parentBlock.children) {
-          parentBlock.children = [];
-        }
-        const newBlock = { type: "block", content: "" };
-        parentBlock.children.push(newBlock);
-        setBlocks(updatedBlocks);
-        setEditingIndex([...pathArray, parentBlock.children.length - 1]);
-        setEditValue("");
-      }
+      if (!parentBlock || parentBlock.type !== 'toggle') return;
+      if (!parentBlock.children) parentBlock.children = [];
+      parentBlock.children.push(newBlock);
     }
+
+    setBlocks(updatedBlocks);
+    requestFocus(newBlock.id);
   };
 
   const addToggleBlock = (parentPath = null) => {
-    const updatedBlocks = deepCopyBlocks(blocks);
-    
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const newBlock = createEmptyBlock('toggle');
+
     if (parentPath === null) {
-      // Add to top level
-      const newBlock = { type: "toggle", content: "", isOpen: false, children: [] };
       updatedBlocks.push(newBlock);
-      setBlocks(updatedBlocks);
-      setEditingIndex([updatedBlocks.length - 1]);
-      setEditValue("");
     } else {
-      // Add as child of parent toggle
       const pathArray = Array.isArray(parentPath) ? parentPath : [parentPath];
       const parentBlock = findBlockByPath(updatedBlocks, pathArray);
-      
-      if (parentBlock && parentBlock.type === 'toggle') {
-        if (!parentBlock.children) {
-          parentBlock.children = [];
-        }
-        const newBlock = { type: "toggle", content: "", isOpen: false, children: [] };
-        parentBlock.children.push(newBlock);
-        setBlocks(updatedBlocks);
-        setEditingIndex([...pathArray, parentBlock.children.length - 1]);
-        setEditValue("");
-      }
+      if (!parentBlock || parentBlock.type !== 'toggle') return;
+      if (!parentBlock.children) parentBlock.children = [];
+      parentBlock.children.push(newBlock);
     }
+
+    setBlocks(updatedBlocks);
+    requestFocus(newBlock.id);
   };
 
   const addCheckBlock = (parentPath = null) => {
-    const updatedBlocks = deepCopyBlocks(blocks);
-    
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const newBlock = createEmptyBlock('check');
+
     if (parentPath === null) {
-      // Add to top level
-      const newBlock = { type: "check", content: "", checked: false };
       updatedBlocks.push(newBlock);
-      setBlocks(updatedBlocks);
-      setEditingIndex([updatedBlocks.length - 1]);
-      setEditValue("");
     } else {
-      // Add as child of parent toggle
       const pathArray = Array.isArray(parentPath) ? parentPath : [parentPath];
       const parentBlock = findBlockByPath(updatedBlocks, pathArray);
-      
-      if (parentBlock && parentBlock.type === 'toggle') {
-        if (!parentBlock.children) {
-          parentBlock.children = [];
-        }
-        const newBlock = { type: "check", content: "", checked: false };
-        parentBlock.children.push(newBlock);
-        setBlocks(updatedBlocks);
-        setEditingIndex([...pathArray, parentBlock.children.length - 1]);
-        setEditValue("");
-      }
+      if (!parentBlock || parentBlock.type !== 'toggle') return;
+      if (!parentBlock.children) parentBlock.children = [];
+      parentBlock.children.push(newBlock);
     }
+
+    setBlocks(updatedBlocks);
+    requestFocus(newBlock.id);
   };
 
-  const deleteBlock = (path) => {
+  /**
+   * Insert toggle/check relative to last edit context (survives blur).
+   * Empty anchor → convert in place. Non-empty → insert after.
+   * No block context → insert at start of document.
+   */
+  const insertBlockFromToolbar = (type) => {
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const context = lastEditContextRef.current;
+    const anchorId =
+      context.source === 'block' && context.blockId ? context.blockId : null;
+    const location = anchorId ? findBlockLocationById(updatedBlocks, anchorId) : null;
+
+    if (location) {
+      const { block, parentArray, index } = location;
+      const isEmpty = (block.content || '').trim() === '';
+
+      if (isEmpty && (block.type === 'block' || block.type === type)) {
+        const converted =
+          type === 'toggle'
+            ? {
+                id: block.id,
+                type: 'toggle',
+                content: '',
+                isOpen: false,
+                children: block.children || [],
+              }
+            : {
+                id: block.id,
+                type: 'check',
+                content: '',
+                checked: false,
+              };
+        parentArray[index] = converted;
+        setBlocks(updatedBlocks);
+        requestFocus(converted.id);
+        return;
+      }
+
+      const newBlock = createEmptyBlock(type);
+      parentArray.splice(index + 1, 0, newBlock);
+      setBlocks(updatedBlocks);
+      requestFocus(newBlock.id);
+      return;
+    }
+
+    // Title focus or no active block: predictable position = start of document
+    const newBlock = createEmptyBlock(type);
+    updatedBlocks.unshift(newBlock);
+    setBlocks(updatedBlocks);
+    requestFocus(newBlock.id);
+  };
+
+  const deleteBlock = (pathOrId) => {
     isDeletingRef.current = true;
-    const pathArray = Array.isArray(path) ? path : [path];
-    const updatedBlocks = deepCopyBlocks(blocks);
-    
-    if (pathArray.length === 1) {
-      // Top-level block
-      updatedBlocks.splice(pathArray[0], 1);
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    let location = null;
+
+    if (typeof pathOrId === 'string') {
+      location = findBlockLocationById(updatedBlocks, pathOrId);
     } else {
-      // Nested block
+      const pathArray = Array.isArray(pathOrId) ? pathOrId : [pathOrId];
       const parentArray = getParentArray(updatedBlocks, pathArray);
       if (parentArray) {
         const index = pathArray[pathArray.length - 1];
-        parentArray.splice(index, 1);
-      }
-    }
-    
-    setBlocks(updatedBlocks);
-    setEditingIndex(null);
-    setEditValue("");
-
-    // Reset deleting flag after a delay to ensure onBlur events have fired and been ignored
-    setTimeout(() => {
-      isDeletingRef.current = false;
-    }, 200);
-  };
-
-  const handleEnterPress = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    const updatedBlocks = deepCopyBlocks(blocks);
-    const block = findBlockByPath(updatedBlocks, pathArray);
-    
-    if (!block) return;
-    
-    block.content = editValue;
-    const parentArray = getParentArray(updatedBlocks, pathArray);
-    
-    if (!parentArray) return;
-    
-    const newBlock = { type: "block", content: "" };
-    const index = pathArray[pathArray.length - 1];
-    parentArray.splice(index + 1, 0, newBlock);
-    
-    setBlocks(updatedBlocks);
-    const newPath = [...pathArray];
-    newPath[newPath.length - 1] = index + 1;
-    setEditingIndex(newPath);
-    setEditValue("");
-  };
-
-  const handleTextChange = (text, path) => {
-    // Check if Enter was pressed (newline added at the end)
-    if (text.endsWith('\n') && editValue !== text) {
-      const textWithoutNewline = text.replace(/\n$/, '');
-      setEditValue(textWithoutNewline);
-      prevEditValueRef.current = textWithoutNewline;
-      setIsEmptyState(false); // Reset empty state on Enter
-      handleEnterPress(path);
-      return;
-    }
-
-    const pathArray = Array.isArray(path) ? path : [path];
-    const currentBlock = findBlockByPath(blocks, pathArray);
-    
-    // Check if we're editing this block
-    const isCurrentlyEditing = isEditingBlock(editingIndex, pathArray);
-    
-    if (!currentBlock) {
-      setEditValue(text);
-      prevEditValueRef.current = text;
-      setIsEmptyState(text.trim() === '');
-      return;
-    }
-
-    // Detect when content becomes empty (first backspace that clears all text)
-    const previousValue = prevEditValueRef.current;
-    
-    // If content just became empty (was not empty before, now is empty)
-    // This is the FIRST backspace that clears all content
-    if (shouldEnterEmptyState(previousValue, text)) {
-      setIsEmptyState(true);
-      setEditValue(text);
-      prevEditValueRef.current = text;
-      return;
-    }
-    
-    // Handle second backspace on mobile: if already in empty state and text is still empty, delete block
-    // This works on mobile where onKeyPress may not fire reliably
-    if (isEmptyState && text.trim() === '' && isCurrentlyEditing) {
-      if (shouldDeleteOnBackspace(isEmptyState, text, isCurrentlyEditing)) {
-        deleteBlock(pathArray);
-        return;
-      }
-    }
-    
-    // If content becomes non-empty again, reset empty state
-    if (shouldExitEmptyState(text)) {
-      setIsEmptyState(false);
-    }
-    
-    // Update previous value ref
-    prevEditValueRef.current = text;
-
-    // Check if text starts with "> " (at the very start, no leading whitespace)
-    // Only convert regular blocks to toggles, not the reverse
-    const startsWithTogglePrefix = text.startsWith('> ');
-    
-    // Ensure we have a valid current block before checking type
-    const isCurrentlyBlock = currentBlock ? currentBlock.type === 'block' : false;
-
-    // Convert block to toggle if "> " is typed at start
-    if (startsWithTogglePrefix && isCurrentlyBlock) {
-      // Remove "> " prefix from editValue
-      const contentWithoutPrefix = text.substring(2);
-      setEditValue(contentWithoutPrefix);
-      prevEditValueRef.current = contentWithoutPrefix;
-      setIsEmptyState(false); // Reset empty state when converting
-      
-      // Update block type in blocks array immediately
-      const updatedBlocks = deepCopyBlocks(blocks);
-      const block = findBlockByPath(updatedBlocks, pathArray);
-      const parentArray = getParentArray(updatedBlocks, pathArray);
-      
-      if (block && parentArray) {
-        const index = pathArray[pathArray.length - 1];
-        parentArray[index] = {
-          type: 'toggle',
-          content: contentWithoutPrefix,
-          isOpen: false,
-          children: block.children || []
+        location = {
+          block: parentArray[index],
+          path: pathArray,
+          parentArray,
+          index,
         };
+      }
+    }
+
+    if (!location) {
+      isDeletingRef.current = false;
+      return;
+    }
+
+    const deletedId = location.block?.id;
+    location.parentArray.splice(location.index, 1);
+    setBlocks(updatedBlocks);
+
+    if (focusedBlockIdRef.current === deletedId) {
+      setFocusedBlockId(null);
+    }
+    if (lastEditContextRef.current.blockId === deletedId) {
+      lastEditContextRef.current = {
+        blockId: null,
+        source: null,
+        selection: { start: 0, end: 0 },
+      };
+    }
+    setIsEmptyState(false);
+
+    // Allow pending blur from the deleted input to be ignored
+    Promise.resolve().then(() => {
+      isDeletingRef.current = false;
+    });
+  };
+
+  const enterLockRef = useRef(false);
+
+  const handleEnterPress = (blockId) => {
+    // Guard against web firing both keyPress Enter and onChangeText "\n"
+    if (enterLockRef.current) return;
+    enterLockRef.current = true;
+    Promise.resolve().then(() => {
+      enterLockRef.current = false;
+    });
+
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const location = findBlockLocationById(updatedBlocks, blockId);
+    if (!location) return;
+
+    const { parentArray, index } = location;
+    const newBlock = createEmptyBlock('block');
+    parentArray.splice(index + 1, 0, newBlock);
+    setBlocks(updatedBlocks);
+    setIsEmptyState(false);
+    requestFocus(newBlock.id);
+  };
+
+  const replaceBlockPreservingId = (updatedBlocks, pathArray, nextBlock) => {
+    const parentArray = getParentArray(updatedBlocks, pathArray);
+    if (!parentArray) return false;
+    const index = pathArray[pathArray.length - 1];
+    const current = parentArray[index];
+    parentArray[index] = {
+      ...nextBlock,
+      id: current?.id || nextBlock.id || createBlockId(),
+    };
+    return true;
+  };
+
+  const handleTextChange = (text, blockId) => {
+    const location = findBlockLocationById(blocksRef.current, blockId);
+    if (!location) return;
+
+    const { block, path } = location;
+    const previousValue = prevContentByIdRef.current[blockId] ?? block.content ?? '';
+
+    // Enter → new block (strip trailing newline)
+    if (text.endsWith('\n') && previousValue !== text) {
+      const textWithoutNewline = text.replace(/\n$/, '');
+      const updatedBlocks = deepCopyBlocks(blocksRef.current);
+      const current = findBlockLocationById(updatedBlocks, blockId);
+      if (current) {
+        current.block.content = textWithoutNewline;
         setBlocks(updatedBlocks);
       }
+      prevContentByIdRef.current[blockId] = textWithoutNewline;
+      setIsEmptyState(false);
+      handleEnterPress(blockId);
       return;
     }
 
-    // Check if text starts with "- [ ]" or "- [x]" (check block prefix)
-    // Only convert regular blocks to check blocks
+    const isFocused = focusedBlockIdRef.current === blockId;
+
+    if (shouldEnterEmptyState(previousValue, text)) {
+      setIsEmptyState(true);
+    } else if (shouldExitEmptyState(text)) {
+      setIsEmptyState(false);
+    }
+
+    // Second backspace while already empty (some platforms re-fire onChangeText)
+    if (
+      isEmptyState &&
+      previousValue.trim() === '' &&
+      text.trim() === '' &&
+      isFocused
+    ) {
+      deleteBlock(blockId);
+      return;
+    }
+
+    prevContentByIdRef.current[blockId] = text;
+    updateLastEditContext(blockId, 'block');
+
+    const isCurrentlyBlock = block.type === 'block';
+
+    if (text.startsWith('> ') && isCurrentlyBlock) {
+      const contentWithoutPrefix = text.substring(2);
+      const updatedBlocks = deepCopyBlocks(blocksRef.current);
+      replaceBlockPreservingId(updatedBlocks, path, {
+        type: 'toggle',
+        content: contentWithoutPrefix,
+        isOpen: false,
+        children: block.children || [],
+      });
+      prevContentByIdRef.current[blockId] = contentWithoutPrefix;
+      setIsEmptyState(false);
+      setBlocks(updatedBlocks);
+      return;
+    }
+
     const checkMatch = text.match(/^-\s*\[([\sx])\]\s*(.*)$/);
     if (checkMatch && isCurrentlyBlock) {
       const checked = checkMatch[1].toLowerCase() === 'x';
       const checkContent = checkMatch[2] || '';
-      
-      // Create check block
-      const updatedBlocks = deepCopyBlocks(blocks);
-      const block = findBlockByPath(updatedBlocks, pathArray);
-      const parentArray = getParentArray(updatedBlocks, pathArray);
-      
-      if (block && parentArray) {
-        const index = pathArray[pathArray.length - 1];
-        parentArray[index] = {
-          type: 'check',
-          content: checkContent, // Content without prefix
-          checked: checked
-        };
-        setBlocks(updatedBlocks);
-        
-        // Update edit value to show content (without prefix)
-        setEditValue(checkContent);
-        prevEditValueRef.current = checkContent;
-        setIsEmptyState(false);
-      }
+      const updatedBlocks = deepCopyBlocks(blocksRef.current);
+      replaceBlockPreservingId(updatedBlocks, path, {
+        type: 'check',
+        content: checkContent,
+        checked,
+      });
+      prevContentByIdRef.current[blockId] = checkContent;
+      setIsEmptyState(false);
+      setBlocks(updatedBlocks);
       return;
     }
 
-    // Check if text starts with header prefix (# , ## , ### )
-    // Only convert regular blocks to headers
     const headerMatch = text.match(/^(#{1,3})\s+(.*)$/);
     if (headerMatch && isCurrentlyBlock) {
       const headerLevel = headerMatch[1].length;
       const headerContent = headerMatch[2] || '';
-      
-      // Create header block
-      const updatedBlocks = deepCopyBlocks(blocks);
-      const block = findBlockByPath(updatedBlocks, pathArray);
-      const parentArray = getParentArray(updatedBlocks, pathArray);
-      
-      if (block && parentArray) {
-        const index = pathArray[pathArray.length - 1];
-        parentArray[index] = {
-          type: 'header',
-          content: headerContent, // Content without prefix
-          level: headerLevel
-        };
-        setBlocks(updatedBlocks);
-        
-        // Update edit value to show content (without prefix)
-        setEditValue(headerContent);
-        prevEditValueRef.current = headerContent;
-        setIsEmptyState(false);
-      }
+      const updatedBlocks = deepCopyBlocks(blocksRef.current);
+      replaceBlockPreservingId(updatedBlocks, path, {
+        type: 'header',
+        content: headerContent,
+        level: headerLevel,
+      });
+      prevContentByIdRef.current[blockId] = headerContent;
+      setIsEmptyState(false);
+      setBlocks(updatedBlocks);
       return;
     }
 
-    // Check if text starts with bullet prefix "- " (but not a check block)
-    // Only convert regular blocks to bullets
     const bulletMatch = text.match(/^-\s+(.*)$/);
     if (bulletMatch && isCurrentlyBlock && !checkMatch) {
       const bulletContent = bulletMatch[1] || '';
-      
-      // Create bullet block
-      const updatedBlocks = deepCopyBlocks(blocks);
-      const block = findBlockByPath(updatedBlocks, pathArray);
-      const parentArray = getParentArray(updatedBlocks, pathArray);
-      
-      if (block && parentArray) {
-        const index = pathArray[pathArray.length - 1];
-        parentArray[index] = {
-          type: 'bullet',
-          content: bulletContent // Content without prefix
-        };
-        setBlocks(updatedBlocks);
-        
-        // Update edit value to show content (without prefix)
-        setEditValue(bulletContent);
-        prevEditValueRef.current = bulletContent;
-        setIsEmptyState(false);
-      }
+      const updatedBlocks = deepCopyBlocks(blocksRef.current);
+      replaceBlockPreservingId(updatedBlocks, path, {
+        type: 'bullet',
+        content: bulletContent,
+      });
+      prevContentByIdRef.current[blockId] = bulletContent;
+      setIsEmptyState(false);
+      setBlocks(updatedBlocks);
       return;
     }
 
-    // Normal text change - no conversion needed
-    setEditValue(text);
-    
-    // Update blocks state to match editValue (sync source of truth)
-    // This prevents stale state from overriding editValue on re-renders
-    const updatedBlocks = deepCopyBlocks(blocks);
-    const blockToUpdate = findBlockByPath(updatedBlocks, pathArray);
-    if (blockToUpdate) {
-      blockToUpdate.content = text;
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const current = findBlockLocationById(updatedBlocks, blockId);
+    if (current) {
+      current.block.content = text;
       setBlocks(updatedBlocks);
     }
   };
 
-  const handleToggle = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    const updatedBlocks = deepCopyBlocks(blocks);
-    const block = findBlockByPath(updatedBlocks, pathArray);
-    
+  const handleToggle = (pathOrId) => {
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    let block = null;
+    if (typeof pathOrId === 'string') {
+      block = findBlockLocationById(updatedBlocks, pathOrId)?.block;
+    } else {
+      const pathArray = Array.isArray(pathOrId) ? pathOrId : [pathOrId];
+      block = findBlockByPath(updatedBlocks, pathArray);
+    }
     if (block && block.type === 'toggle') {
       block.isOpen = !block.isOpen;
       setBlocks(updatedBlocks);
     }
   };
 
-  // Handle backspace/delete key when content is empty (second backspace)
-  // This is mainly for web platform where onKeyPress fires before onChangeText
-  const handleBackspaceOnEmpty = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    
-    // Check if we're editing this block and it's in empty state
-    const isCurrentlyEditing = isEditingBlock(editingIndex, pathArray);
-    
-    if (shouldDeleteOnBackspace(isEmptyState, editValue, isCurrentlyEditing)) {
-      // Delete the block
-      deleteBlock(pathArray);
-      return true; // Indicate that deletion was handled
+  const handleBackspaceOnEmpty = (blockId) => {
+    const isFocused = focusedBlockIdRef.current === blockId;
+    const location = findBlockLocationById(blocksRef.current, blockId);
+    const content = location?.block?.content ?? '';
+    if (shouldDeleteOnBackspace(isEmptyState, content, isFocused)) {
+      deleteBlock(blockId);
+      return true;
     }
-    
-    return false; // No deletion occurred
+    return false;
   };
 
-  // Add child block inside a toggle
   const addChildBlock = (parentPath) => {
     addBlock(parentPath);
   };
 
-  // Add child toggle inside a toggle
   const addChildToggle = (parentPath) => {
     addToggleBlock(parentPath);
   };
 
-  // Check block operations
-  const handleCheckToggle = (path) => {
-    const pathArray = Array.isArray(path) ? path : [path];
-    const updatedBlocks = deepCopyBlocks(blocks);
-    const checkBlock = findBlockByPath(updatedBlocks, pathArray);
-    
+  const handleCheckToggle = (pathOrId) => {
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    let checkBlock = null;
+    if (typeof pathOrId === 'string') {
+      checkBlock = findBlockLocationById(updatedBlocks, pathOrId)?.block;
+    } else {
+      const pathArray = Array.isArray(pathOrId) ? pathOrId : [pathOrId];
+      checkBlock = findBlockByPath(updatedBlocks, pathArray);
+    }
     if (checkBlock && checkBlock.type === 'check') {
       checkBlock.checked = !checkBlock.checked;
       setBlocks(updatedBlocks);
     }
   };
 
-  // Insert tab (4 spaces) into currently editing block
   const handleInsertTab = () => {
-    // Only insert if there's an active editing block
-    if (!editingIndex) return;
-    
-    // Insert 4 spaces at the end of current text
-    // (For cursor position insertion, we'd need to track TextInput selection state)
-    const newValue = editValue + '    '; // 4 spaces
-    setEditValue(newValue);
-    prevEditValueRef.current = newValue;
-    
-    // Trigger text change to maintain state consistency
-    // We need to find the current block and update it
-    const pathArray = Array.isArray(editingIndex) ? editingIndex : [editingIndex];
-    const updatedBlocks = deepCopyBlocks(blocks);
-    const block = findBlockByPath(updatedBlocks, pathArray);
-    
-    if (block) {
-      block.content = newValue;
-      setBlocks(updatedBlocks);
+    const context = lastEditContextRef.current;
+    const blockId =
+      focusedBlockIdRef.current ||
+      (context.source === 'block' ? context.blockId : null);
+    if (!blockId) return;
+
+    const location = findBlockLocationById(blocksRef.current, blockId);
+    if (!location) return;
+
+    const content = location.block.content || '';
+    const selection =
+      selectionByBlockIdRef.current[blockId] ||
+      context.selection ||
+      { start: content.length, end: content.length };
+    const start = selection.start ?? content.length;
+    const end = selection.end ?? start;
+    const newValue = content.slice(0, start) + '    ' + content.slice(end);
+    const newCursor = start + 4;
+
+    const updatedBlocks = deepCopyBlocks(blocksRef.current);
+    const current = findBlockLocationById(updatedBlocks, blockId);
+    if (!current) return;
+    current.block.content = newValue;
+    setBlocks(updatedBlocks);
+    prevContentByIdRef.current[blockId] = newValue;
+    selectionByBlockIdRef.current[blockId] = { start: newCursor, end: newCursor };
+    updateLastEditContext(blockId, 'block', { start: newCursor, end: newCursor });
+    requestFocus(blockId);
+  };
+
+  // Compatibility shims for older call sites during transition
+  const handleEdit = (path) => {
+    const pathArray = Array.isArray(path) ? path : [path];
+    const block = findBlockByPath(blocksRef.current, pathArray);
+    if (block?.id) {
+      requestFocus(block.id);
+    }
+  };
+
+  const handleSave = () => {
+    // No-op mount switch; content already live. Flush if dirty.
+    const currentKey = blocksContentKey(blocksRef.current);
+    if (currentKey !== savedBlocksKey) {
+      isSavingBlocksRef.current = true;
+      setSavedBlocksKey(currentKey);
+      saveBlocks(blocksRef.current).catch(() => {
+        isSavingBlocksRef.current = false;
+      });
     }
   };
 
   return {
-    // State
     task,
     loading,
     blocks,
-    editingIndex,
-    editValue,
+    focusedBlockId,
+    pendingFocusId,
+    clearPendingFocus,
     saveStatus,
     isEmptyState,
-    
-    // Actions
+
+    // Legacy aliases so existing screens keep working during transition
+    editingIndex: focusedBlockId,
+    editValue: '',
+
     setBlocks,
-    setEditValue,
+    setEditValue: () => {},
     handleEdit,
     handleSave,
+    handleBlockFocus,
+    handleBlockBlur,
+    handleSelectionChange,
+    handleTitleFocus,
     updateAllBlocks,
     addBlock,
     addToggleBlock,
     addCheckBlock,
+    insertBlockFromToolbar,
     deleteBlock,
     handleEnterPress,
     handleTextChange,
@@ -777,11 +764,9 @@ export function useBlocksForTask(taskId, task, setTask) {
     addChildBlock,
     addChildToggle,
     handleBackspaceOnEmpty,
-    // Check block operations
     handleCheckToggle,
-    // Tab insertion
     handleInsertTab,
-    // Helper functions
+    requestFocus,
     findBlockByPath,
     getParentArray,
   };

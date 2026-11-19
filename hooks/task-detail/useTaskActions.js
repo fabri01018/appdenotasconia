@@ -133,7 +133,6 @@ export function useTaskActions(taskId, task, setTask, setTags, refreshTask) {
       queryClient.invalidateQueries({ queryKey: ['tasks', task.project_id] });
       
       onClose();
-      Alert.alert('Success', 'Tag added successfully');
     } catch (error) {
       console.error('Error adding tag to task:', error);
       Alert.alert('Error', 'Failed to add tag to task');
