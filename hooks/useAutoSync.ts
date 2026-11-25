@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { pushAllLocalChanges } from '../lib/sync/@sync_fabrizio';
 import { getPendingCounts, hasPendingChanges } from '../lib/sync/pending-check';
 import { useSetting } from './use-settings';
@@ -26,9 +27,11 @@ export function useAutoSync() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
-  // Persisted enabled state — null/undefined defaults to enabled (true)
+  const supabaseConfigured = isSupabaseConfigured();
+
+  // Persisted enabled state — disabled automatically when Supabase is not configured
   const { value: syncEnabledValue, setValue: setSyncEnabled } = useSetting(SUPABASE_SYNC_ENABLED_KEY);
-  const isEnabled = syncEnabledValue !== 'false';
+  const isEnabled = supabaseConfigured && syncEnabledValue !== 'false';
 
   const [state, setState] = useState<AutoSyncState>({
     isSyncing: false,
@@ -133,6 +136,8 @@ export function useAutoSync() {
 
   // Handle app state changes (pause when backgrounded)
   useEffect(() => {
+    if (!supabaseConfigured) return;
+
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (
         appStateRef.current.match(/inactive|background/) &&
@@ -156,7 +161,7 @@ export function useAutoSync() {
     return () => {
       subscription.remove();
     };
-  }, [isEnabled, startTimer, stopTimer]);
+  }, [supabaseConfigured, isEnabled, startTimer, stopTimer]);
 
   // Start or stop timer whenever enabled state changes
   useEffect(() => {
@@ -173,6 +178,7 @@ export function useAutoSync() {
 
   // Toggle auto-sync and persist the preference
   const toggleAutoSync = useCallback(() => {
+    if (!supabaseConfigured) return;
     const newEnabled = !isEnabled;
     setSyncEnabled(newEnabled ? 'true' : 'false');
     if (newEnabled) {
@@ -180,13 +186,14 @@ export function useAutoSync() {
     } else {
       stopTimer();
     }
-  }, [isEnabled, setSyncEnabled, startTimer, stopTimer]);
+  }, [supabaseConfigured, isEnabled, setSyncEnabled, startTimer, stopTimer]);
 
   // Force an immediate sync (manual trigger)
   const syncNow = useCallback(() => {
+    if (!supabaseConfigured) return;
     console.log('[AutoSync] Manual sync triggered');
     performSync();
-  }, [performSync]);
+  }, [supabaseConfigured, performSync]);
 
   return {
     isEnabled,

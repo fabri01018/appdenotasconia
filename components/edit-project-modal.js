@@ -240,7 +240,7 @@ export default function EditProjectModal({ visible, onClose, project }) {
               color={colorScheme === 'dark' ? '#888' : '#666'} 
             />
             <ThemedText style={styles.helpTextContent}>
-              You can rename your project at any time. The change will be synced across all your devices.
+              You can rename your project at any time.
             </ThemedText>
           </View>
         </View>

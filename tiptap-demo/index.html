@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
+  <title>TipTap / ProseMirror Block Editor Demo</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-secondary: #f6f7f8;
+      --bg-hover: rgba(55, 53, 47, 0.06);
+      --text: #11181c;
+      --text-muted: rgba(55, 53, 47, 0.55);
+      --border: rgba(0, 0, 0, 0.1);
+      --accent: #0a7ea4;
+      --accent-soft: rgba(10, 126, 164, 0.12);
+      --success: #2e9d5b;
+      --success-soft: rgba(46, 157, 91, 0.14);
+      --toolbar-bg: #ffffff;
+      --code-bg: #f3f4f6;
+      --shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
+    }
+
+    [data-theme="dark"] {
+      --bg: #151718;
+      --bg-secondary: #1e2022;
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --text: #ecedee;
+      --text-muted: rgba(255, 255, 255, 0.5);
+      --border: rgba(255, 255, 255, 0.1);
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --success: #4ade80;
+      --success-soft: rgba(74, 222, 128, 0.14);
+      --toolbar-bg: #151718;
+      --code-bg: #1e2022;
+      --shadow: 0 -2px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg-secondary);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* Outer layout: desktop shows phone frame + optional raw preview; mobile is full screen */
+    .shell {
+      display: flex;
+      height: 100%;
+      width: 100%;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 16px;
+    }
+
+    .app-frame {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 430px;
+      height: 100%;
+      max-height: 860px;
+      background: var(--bg);
+      border-radius: 22px;
+      border: 1px solid var(--border);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.14);
+      overflow: hidden;
+      position: relative;
+    }
+
+    @media (max-width: 640px) {
+      .shell {
+        padding: 0;
+      }
+      .app-frame {
+        max-width: 100%;
+        max-height: 100%;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+      }
+      .side-panel {
+        display: none !important;
+      }
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      gap: 6px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .badge-project {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .focus-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: var(--bg-hover);
+      color: var(--text-muted);
+      transition: background 0.15s, color 0.15s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .focus-pill.active {
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    .focus-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 15px;
+      opacity: 0.8;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-hover);
+      opacity: 1;
+    }
+
+    .icon-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      opacity: 1;
+    }
+
+    /* Note scroll area */
+    .scroll-area {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 16px 32px 16px;
+    }
+
+    .note-title {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 30px;
+      padding: 4px 0 10px 0;
+      margin: 0;
+      font-family: inherit;
+      resize: none;
+    }
+
+    .hint-bar {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 6px 10px;
+      margin-bottom: 10px;
+      background: var(--bg-hover);
+      border-radius: 8px;
+      line-height: 1.45;
+    }
+
+    .hint-bar code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--code-bg);
+      color: var(--accent);
+    }
+
+    /* TipTap / ProseMirror Editor Styles */
+    .editor-host {
+      min-height: 360px;
+    }
+
+    .ProseMirror {
+      outline: none;
+      font-size: 16px;
+      line-height: 24px;
+      min-height: 340px;
+      caret-color: var(--accent);
+    }
+
+    .ProseMirror p {
+      margin: 0;
+      padding: 2px 0;
+      min-height: 28px;
+    }
+
+    .ProseMirror p.is-editor-empty:first-child::before {
+      content: attr(data-placeholder);
+      color: var(--text-muted);
+      float: left;
+      height: 0;
+      pointer-events: none;
+    }
+
+    /* Headers matching BlockItem.js */
+    .ProseMirror h1 {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 32px;
+      margin: 14px 0 6px 0;
+    }
+
+    .ProseMirror h2 {
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 28px;
+      margin: 10px 0 4px 0;
+    }
+
+    .ProseMirror h3 {
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 24px;
+      margin: 8px 0 2px 0;
+    }
+
+    /* Bullet lists */
+    .ProseMirror ul:not([data-type="taskList"]) {
+      margin: 2px 0;
+      padding-left: 22px;
+    }
+
+    .ProseMirror ul:not([data-type="taskList"]) li {
+      margin: 0;
+    }
+
+    .ProseMirror ul:not([data-type="taskList"]) li > p {
+      margin: 0;
+      padding: 2px 0;
+    }
+
+    /* Checkboxes (TaskList / TaskItem) */
+    .ProseMirror ul[data-type="taskList"] {
+      list-style: none;
+      margin: 2px 0;
+      padding-left: 0;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 0;
+      padding: 1px 0;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li > label {
+      flex: 0 0 auto;
+      margin-top: 3px;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li > div {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div > p {
+      text-decoration: line-through;
+      opacity: 0.55;
+    }
+
+    /* Custom Collapsible Toggle Block */
+    .toggle-block {
+      margin: 2px 0;
+      border-radius: 6px;
+    }
+
+    .toggle-header-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 4px;
+    }
+
+    .toggle-chevron-btn {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 26px;
+      margin-top: 1px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 5px;
+      padding: 0;
+      user-select: none;
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+
+    .toggle-chevron-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text);
+    }
+
+    .toggle-chevron-btn svg {
+      transition: transform 0.15s ease;
+    }
+
+    .toggle-block[data-open="true"] > .toggle-header-row > .toggle-chevron-btn svg {
+      transform: rotate(90deg);
+    }
+
+    .toggle-summary {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 2px 0;
+      font-weight: 500;
+      min-height: 28px;
+    }
+
+    .toggle-summary:empty::before {
+      content: "Toggle title...";
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .toggle-content {
+      margin-left: -15px;
+      padding-left: 14px;
+      border-left: 1.5px solid var(--border);
+      padding-top: 2px;
+      padding-bottom: 2px;
+    }
+
+    .toggle-block[data-open="false"] > .toggle-inner > .toggle-content {
+      display: none;
+    }
+
+    /* Bottom Editing Toolbar (flex-docked so scroll-area ends right above it) */
+    .toolbar {
+      position: relative;
+      flex-shrink: 0;
+      height: 50px;
+      background: var(--toolbar-bg);
+      border-top: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      gap: 6px;
+      z-index: 20;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .tool-btn {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      height: 36px;
+      min-width: 36px;
+      padding: 0 8px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      user-select: none;
+    }
+
+    .tool-btn:hover {
+      background: var(--bg-hover);
+    }
+
+    .tool-btn:active {
+      opacity: 0.6;
+    }
+
+    .tool-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .tool-divider {
+      width: 1px;
+      height: 20px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+
+    /* Side panel (desktop) + Drawer (mobile) for raw task.description preview */
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      width: 340px;
+      height: 100%;
+      max-height: 860px;
+      background: var(--bg);
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .side-panel.hidden {
+      display: none;
+    }
+
+    .panel-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .raw-textarea {
+      width: 100%;
+      flex: 1;
+      min-height: 260px;
+      resize: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--code-bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      padding: 10px 12px;
+      outline: none;
+    }
+
+    .stats-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: var(--bg-secondary);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .stats-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 2px 0;
+    }
+
+    .stats-value {
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .stats-value.good {
+      color: var(--success);
+    }
+
+    .small-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-secondary);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .small-btn:hover {
+      background: var(--bg-hover);
+    }
+
+    /* Mobile modal for raw text */
+    .raw-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg);
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+    }
+
+    .raw-overlay.open {
+      display: flex;
+    }
+
+    .loading-banner {
+      padding: 24px 0;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body data-theme="dark">
+  <div class="shell">
+    <!-- Main Note Screen Prototype -->
+    <div class="app-frame" id="appFrame">
+      <div class="header">
+        <div class="header-left">
+          <span class="badge-project">TipTap Demo</span>
+          <span class="focus-pill" id="focusPill" title="Tracks native focus/blur on the single ProseMirror editor surface">
+            <span class="focus-dot"></span>
+            <span id="focusLabel">Idle · 0 blurs</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="btnReset" title="Reset sample note">↺</button>
+          <button class="icon-btn" id="btnRawMobile" title="Toggle task.description format">{ }</button>
+          <button class="icon-btn" id="btnTheme" title="Toggle dark/light theme">☀</button>
+        </div>
+      </div>
+
+      <div class="scroll-area" id="scrollArea">
+        <input
+          id="noteTitle"
+          class="note-title"
+          type="text"
+          value="Smooth Note Demo"
+          placeholder="Task title..."
+        />
+        <div class="hint-bar">
+          Type <code># </code> header, <code>- </code> bullet, <code>- [ ] </code> checkbox, <code>&gt; </code> collapsible toggle. Press <b>Enter</b> or tap anywhere — single editor, zero focus drops.
+        </div>
+        <div id="editor" class="editor-host">
+          <div class="loading-banner">Loading TipTap / ProseMirror…</div>
+        </div>
+      </div>
+
+      <!-- Bottom Editing Toolbar (pointerdown/mousedown preventDefault keeps keyboard open!) -->
+      <div class="toolbar" id="toolbar">
+        <div class="toolbar-group">
+          <button class="tool-btn" id="btnCheck" title="Toggle / insert checkbox">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 12 2 2 4-4"/></svg>
+          </button>
+          <button class="tool-btn" id="btnToggle" title="Insert collapsible toggle">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <button class="tool-btn" id="btnBullet" title="Toggle bullet list">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
+          </button>
+          <button class="tool-btn" id="btnHeading" title="Cycle H1 / H2 / H3 / Text">H</button>
+          <div class="tool-divider"></div>
+          <button class="tool-btn" id="btnTab" title="Indent / insert tab">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+          </button>
+        </div>
+        <div class="toolbar-group">
+          <button class="tool-btn" id="btnUndo" title="Undo">↶</button>
+          <button class="tool-btn" id="btnRedo" title="Redo">↷</button>
+        </div>
+      </div>
+
+      <!-- Mobile Raw Format Overlay -->
+      <div class="raw-overlay" id="rawOverlay">
+        <div class="panel-header">
+          <span>Stored task.description format</span>
+          <div style="display:flex;gap:6px;">
+            <button class="small-btn" id="btnApplyRawMobile">Apply</button>
+            <button class="small-btn" id="btnCloseRawMobile">Done</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <textarea class="raw-textarea" id="rawTextareaMobile"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <!-- Desktop Side Panel: Live Serialization & Focus Monitor -->
+    <div class="side-panel" id="sidePanel">
+      <div class="panel-header">
+        <span>Your App's task.description Format</span>
+        <button class="small-btn" id="btnApplyRaw">Load into Editor</button>
+      </div>
+      <div class="panel-body">
+        <div class="stats-card">
+          <div class="stats-row">
+            <span>Native inputs mounted</span>
+            <span class="stats-value good">1 (single surface)</span>
+          </div>
+          <div class="stats-row">
+            <span>Enter presses</span>
+            <span class="stats-value" id="statEnters">0</span>
+          </div>
+          <div class="stats-row">
+            <span>Cursor / block moves</span>
+            <span class="stats-value" id="statMoves">0</span>
+          </div>
+          <div class="stats-row">
+            <span>Focus blurs while editing</span>
+            <span class="stats-value good" id="statBlurs">0</span>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);">
+          Live output compatible with your SQLite <code>task.description</code> format (<code>#</code>, <code>- [ ]</code>, <code>- </code>, <code>&gt; </code> + 2-space indent). You can edit below and click <b>Load into Editor</b> to test round-trip parsing.
+        </div>
+        <textarea class="raw-textarea" id="rawTextarea"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { Editor, Node, InputRule, mergeAttributes } from 'https://esm.sh/@tiptap/core@2.26.1';
+    import StarterKit from 'https://esm.sh/@tiptap/starter-kit@2.26.1?deps=@tiptap/core@2.26.1,@tiptap/pm@2.26.1';
+    import TaskList from 'https://esm.sh/@tiptap/extension-task-list@2.26.1?deps=@tiptap/core@2.26.1,@tiptap/pm@2.26.1';
+    import TaskItem from 'https://esm.sh/@tiptap/extension-task-item@2.26.1?deps=@tiptap/core@2.26.1,@tiptap/pm@2.26.1';
+    import Placeholder from 'https://esm.sh/@tiptap/extension-placeholder@2.26.1?deps=@tiptap/core@2.26.1,@tiptap/pm@2.26.1';
+    import { TextSelection } from 'https://esm.sh/@tiptap/pm@2.26.1/state';
+
+    // =========================================================================
+    // 1. Custom TipTap / ProseMirror Collapsible Toggle Nodes
+    //    Schema: toggleBlock -> toggleSummary + toggleContent (recursive!)
+    // =========================================================================
+
+    const ToggleSummary = Node.create({
+      name: 'toggleSummary',
+      content: 'inline*',
+      defining: true,
+      isolating: true,
+
+      parseHTML() {
+        return [{ tag: 'div[data-type="toggle-summary"]' }];
+      },
+
+      renderHTML({ HTMLAttributes }) {
+        return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'toggle-summary', class: 'toggle-summary' }), 0];
+      },
+
+      addKeyboardShortcuts() {
+        return {
+          Enter: ({ editor }) => {
+            const { state } = editor;
+            const { $from, empty } = state.selection;
+            if (!empty || $from.parent.type.name !== 'toggleSummary') return false;
+
+            const toggleDepth = $from.depth - 1;
+            const toggleNode = $from.node(toggleDepth);
+            const togglePos = $from.before(toggleDepth);
+
+            // Split trailing text if cursor is mid-summary
+            const afterText = $from.parent.textBetween($from.parentOffset, $from.parent.content.size, undefined, '\ufffc');
+
+            if (toggleNode.attrs.open) {
+              // Move straight into toggleContent's first block (or create new first paragraph)
+              const summarySize = $from.parent.nodeSize;
+              const contentPos = togglePos + 1 + summarySize; // start of toggleContent
+              const firstChild = toggleNode.child(1).firstChild;
+
+              return editor.commands.command(({ tr, dispatch }) => {
+                if (afterText.length > 0) {
+                  tr.delete($from.pos, $from.end());
+                }
+                const mappedContentPos = tr.mapping.map(contentPos);
+                if (firstChild && firstChild.type.name === 'paragraph' && firstChild.content.size === 0 && afterText.length === 0) {
+                  // Focus existing empty first paragraph inside toggleContent
+                  tr.setSelection(TextSelection.create(tr.doc, mappedContentPos + 2));
+                } else {
+                  const newPara = state.schema.nodes.paragraph.create(
+                    null,
+                    afterText ? state.schema.text(afterText) : null
+                  );
+                  tr.insert(mappedContentPos + 1, newPara);
+                  tr.setSelection(TextSelection.create(tr.doc, mappedContentPos + 2));
+                }
+                if (dispatch) dispatch(tr.scrollIntoView());
+                return true;
+              });
+            } else {
+              // Toggle is collapsed -> insert a new paragraph right after the toggle block
+              const afterTogglePos = togglePos + toggleNode.nodeSize;
+              return editor.commands.command(({ tr, dispatch }) => {
+                if (afterText.length > 0) {
+                  tr.delete($from.pos, $from.end());
+                }
+                const insertPos = tr.mapping.map(afterTogglePos);
+                const newPara = state.schema.nodes.paragraph.create(
+                  null,
+                  afterText ? state.schema.text(afterText) : null
+                );
+                tr.insert(insertPos, newPara);
+                tr.setSelection(TextSelection.create(tr.doc, insertPos + 1));
+                if (dispatch) dispatch(tr.scrollIntoView());
+                return true;
+              });
+            }
+          },
+
+          Backspace: ({ editor }) => {
+            const { state } = editor;
+            const { $from, empty } = state.selection;
+            if (!empty || $from.parent.type.name !== 'toggleSummary' || $from.parentOffset !== 0) {
+              return false;
+            }
+            // Convert toggle back to regular paragraph + lift children
+            const toggleDepth = $from.depth - 1;
+            const togglePos = $from.before(toggleDepth);
+            const toggleNode = $from.node(toggleDepth);
+            const summaryContent = toggleNode.child(0).content;
+            const childrenNode = toggleNode.child(1);
+
+            return editor.commands.command(({ tr, dispatch }) => {
+              const replacement = [state.schema.nodes.paragraph.create(null, summaryContent)];
+              childrenNode.forEach((child) => {
+                // Keep non-empty children
+                if (!(child.type.name === 'paragraph' && child.content.size === 0 && childrenNode.childCount === 1)) {
+                  replacement.push(child);
+                }
+              });
+              tr.replaceWith(togglePos, togglePos + toggleNode.nodeSize, replacement);
+              tr.setSelection(TextSelection.create(tr.doc, togglePos + 1));
+              if (dispatch) dispatch(tr.scrollIntoView());
+              return true;
+            });
+          },
+        };
+      },
+    });
+
+    const ToggleContent = Node.create({
+      name: 'toggleContent',
+      content: 'block+',
+      defining: true,
+
+      parseHTML() {
+        return [{ tag: 'div[data-type="toggle-content"]' }];
+      },
+
+      renderHTML({ HTMLAttributes }) {
+        return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'toggle-content', class: 'toggle-content' }), 0];
+      },
+
+      addKeyboardShortcuts() {
+        return {
+          // Pressing Enter on an empty last paragraph inside toggleContent exits the toggle
+          Enter: ({ editor }) => {
+            const { state } = editor;
+            const { $from, empty } = state.selection;
+            if (!empty || $from.parent.type.name !== 'paragraph' || $from.parent.content.size !== 0) {
+              return false;
+            }
+            if ($from.depth < 2 || $from.node($from.depth - 1).type.name !== 'toggleContent') {
+              return false;
+            }
+            const contentNode = $from.node($from.depth - 1);
+            const isLastChild = $from.index($from.depth - 1) === contentNode.childCount - 1;
+            if (!isLastChild || contentNode.childCount <= 1) return false;
+
+            const toggleDepth = $from.depth - 2;
+            const togglePos = $from.before(toggleDepth);
+            const toggleNode = $from.node(toggleDepth);
+            const emptyParaStart = $from.before($from.depth);
+            const emptyParaEnd = $from.after($from.depth);
+
+            return editor.commands.command(({ tr, dispatch }) => {
+              tr.delete(emptyParaStart, emptyParaEnd);
+              const afterToggle = tr.mapping.map(togglePos + toggleNode.nodeSize);
+              const newPara = state.schema.nodes.paragraph.create();
+              tr.insert(afterToggle, newPara);
+              tr.setSelection(TextSelection.create(tr.doc, afterToggle + 1));
+              if (dispatch) dispatch(tr.scrollIntoView());
+              return true;
+            });
+          },
+        };
+      },
+    });
+
+    const ToggleBlock = Node.create({
+      name: 'toggleBlock',
+      group: 'block',
+      content: 'toggleSummary toggleContent',
+      defining: true,
+
+      addAttributes() {
+        return {
+          open: {
+            default: true,
+            parseHTML: (el) => el.getAttribute('data-open') !== 'false',
+            renderHTML: (attrs) => ({ 'data-open': String(attrs.open) }),
+          },
+        };
+      },
+
+      parseHTML() {
+        return [{ tag: 'div[data-type="toggle-block"]' }];
+      },
+
+      renderHTML({ HTMLAttributes }) {
+        return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'toggle-block', class: 'toggle-block' }), 0];
+      },
+
+      // Type "> " at start of any paragraph to convert it into a Toggle Block!
+      addInputRules() {
+        return [
+          new InputRule({
+            find: /^>\s$/,
+            handler: ({ state, range, commands }) => {
+              const { $from } = state.selection;
+              if ($from.parent.type.name !== 'paragraph') return null;
+              const start = $from.before($from.depth);
+              const end = $from.after($from.depth);
+              const remainingText = $from.parent.textBetween(range.to - $from.start(), $from.parent.content.size);
+
+              const { tr } = state;
+              const toggleNode = state.schema.nodes.toggleBlock.create(
+                { open: true },
+                [
+                  state.schema.nodes.toggleSummary.create(
+                    null,
+                    remainingText ? state.schema.text(remainingText) : null
+                  ),
+                  state.schema.nodes.toggleContent.create(null, [
+                    state.schema.nodes.paragraph.create(),
+                  ]),
+                ]
+              );
+              tr.replaceWith(start, end, toggleNode);
+              tr.setSelection(TextSelection.create(tr.doc, start + 2));
+              return tr;
+            },
+          }),
+        ];
+      },
+
+      addNodeView() {
+        return ({ node, editor, getPos }) => {
+          let currentNode = node;
+
+          const dom = document.createElement('div');
+          dom.className = 'toggle-block';
+          dom.setAttribute('data-type', 'toggle-block');
+          dom.setAttribute('data-open', String(node.attrs.open));
+
+          const headerRow = document.createElement('div');
+          headerRow.className = 'toggle-header-row';
+
+          const chevronBtn = document.createElement('button');
+          chevronBtn.type = 'button';
+          chevronBtn.className = 'toggle-chevron-btn';
+          chevronBtn.contentEditable = 'false';
+          chevronBtn.setAttribute('aria-label', 'Toggle section');
+          chevronBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+
+          // CRITICAL: preventDefault on pointerdown/mousedown so clicking chevron NEVER blurs editor / drops keyboard!
+          const handleToggleClick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof getPos !== 'function') return;
+            const pos = getPos();
+            const nextOpen = !currentNode.attrs.open;
+            const { tr } = editor.state;
+            tr.setNodeMarkup(pos, undefined, { ...currentNode.attrs, open: nextOpen });
+            editor.view.dispatch(tr);
+          };
+
+          chevronBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+          chevronBtn.addEventListener('mousedown', (e) => e.preventDefault());
+          chevronBtn.addEventListener('click', handleToggleClick);
+
+          // ProseMirror mounts toggleSummary + toggleContent inside contentDOM.
+          // We use CSS order/layout by placing chevron next to summary cleanly via a wrapper:
+          // Actually, ProseMirror requires a single contentDOM for all child nodes (summary + content).
+          // To place the chevron neatly beside summary, we use relative positioning!
+          dom.style.position = 'relative';
+          chevronBtn.style.position = 'absolute';
+          chevronBtn.style.left = '0';
+          chevronBtn.style.top = '1px';
+
+          const contentDOM = document.createElement('div');
+          contentDOM.className = 'toggle-inner';
+          contentDOM.style.paddingLeft = '26px';
+
+          dom.appendChild(chevronBtn);
+          dom.appendChild(contentDOM);
+
+          // Adjust arrow rotation via attribute on dom
+          const syncOpen = (open) => {
+            dom.setAttribute('data-open', String(open));
+            const svg = chevronBtn.querySelector('svg');
+            if (svg) svg.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+          };
+          syncOpen(node.attrs.open);
+
+          return {
+            dom,
+            contentDOM,
+            update(updatedNode) {
+              if (updatedNode.type !== node.type) return false;
+              currentNode = updatedNode;
+              syncOpen(updatedNode.attrs.open);
+              return true;
+            },
+            ignoreMutation(mutation) {
+              if (mutation.target === dom || mutation.target === chevronBtn || chevronBtn.contains(mutation.target)) {
+                return true;
+              }
+              return false;
+            },
+          };
+        };
+      },
+    });
+
+    // =========================================================================
+    // 2. Round-Trip Serialization <-> Your App's Exact task.description Format
+    //    (Mirrors lib/blocks-utils.js: blocksToDescription & customTextToJson)
+    // =========================================================================
+
+    function serializeNodesToLines(nodes, indentLevel = 0) {
+      const indent = '  '.repeat(indentLevel);
+      const lines = [];
+
+      for (const node of nodes) {
+        if (node.type === 'paragraph') {
+          const text = extractInlineText(node);
+          lines.push(`${indent}${text}`);
+        } else if (node.type === 'heading') {
+          const level = node.attrs?.level || 1;
+          const prefix = '#'.repeat(level);
+          lines.push(`${indent}${prefix} ${extractInlineText(node)}`);
+        } else if (node.type === 'bulletList') {
+          for (const item of node.content || []) {
+            const firstPara = (item.content || []).find((c) => c.type === 'paragraph');
+            lines.push(`${indent}- ${firstPara ? extractInlineText(firstPara) : ''}`);
+            const nested = (item.content || []).filter((c) => c !== firstPara);
+            if (nested.length > 0) {
+              lines.push(...serializeNodesToLines(nested, indentLevel + 1));
+            }
+          }
+        } else if (node.type === 'taskList') {
+          for (const item of node.content || []) {
+            const box = item.attrs?.checked ? '[x]' : '[ ]';
+            const firstPara = (item.content || []).find((c) => c.type === 'paragraph');
+            lines.push(`${indent}- ${box} ${firstPara ? extractInlineText(firstPara) : ''}`);
+            const nested = (item.content || []).filter((c) => c !== firstPara);
+            if (nested.length > 0) {
+              lines.push(...serializeNodesToLines(nested, indentLevel + 1));
+            }
+          }
+        } else if (node.type === 'toggleBlock') {
+          const summary = (node.content || []).find((c) => c.type === 'toggleSummary');
+          const content = (node.content || []).find((c) => c.type === 'toggleContent');
+          lines.push(`${indent}> ${summary ? extractInlineText(summary) : ''}`);
+          if (content && content.content) {
+            const isSingleEmpty =
+              content.content.length === 1 &&
+              content.content[0].type === 'paragraph' &&
+              !extractInlineText(content.content[0]);
+            if (!isSingleEmpty) {
+              lines.push(...serializeNodesToLines(content.content, indentLevel + 1));
+            }
+          }
+        }
+      }
+      return lines;
+    }
+
+    function extractInlineText(node) {
+      if (!node || !node.content) return '';
+      return node.content.map((c) => (c.type === 'text' ? c.text || '' : '')).join('');
+    }
+
+    function docToDescription(json) {
+      return serializeNodesToLines(json.content || [], 0).join('\n');
+    }
+
+    // Parse your app's exact task.description format -> TipTap JSON
+    function descriptionToDoc(text) {
+      if (!text) return { type: 'doc', content: [{ type: 'paragraph' }] };
+
+      const lines = text.split('\n');
+      const root = [];
+      const stack = []; // { toggleChildren: Array, indentLevel: number }
+
+      const textContent = (str) => (str ? [{ type: 'text', text: str }] : undefined);
+
+      const pushNode = (targetArray, node) => {
+        // Group consecutive bullet items into one bulletList, task items into one taskList
+        const prev = targetArray[targetArray.length - 1];
+        if (node.type === 'listItem') {
+          if (prev && prev.type === 'bulletList') {
+            prev.content.push(node);
+          } else {
+            targetArray.push({ type: 'bulletList', content: [node] });
+          }
+          return;
+        }
+        if (node.type === 'taskItem') {
+          if (prev && prev.type === 'taskList') {
+            prev.content.push(node);
+          } else {
+            targetArray.push({ type: 'taskList', content: [node] });
+          }
+          return;
+        }
+        targetArray.push(node);
+      };
+
+      for (const line of lines) {
+        const indentMatch = line.match(/^(\s*)/);
+        const indent = indentMatch ? indentMatch[1].length : 0;
+        const indentLevel = Math.floor(indent / 2);
+        const trimmed = line.trim();
+
+        while (stack.length > 0 && stack[stack.length - 1].indentLevel >= indentLevel) {
+          stack.pop();
+        }
+
+        const targetArray = stack.length > 0 ? stack[stack.length - 1].children : root;
+
+        if (trimmed.length === 0) {
+          pushNode(targetArray, { type: 'paragraph' });
+          continue;
+        }
+
+        const checkMatch = trimmed.match(/^-\s*\[([\sxX])\]\s*(.*)$/);
+        const headerMatch = !checkMatch && trimmed.match(/^(#{1,3})\s+(.*)$/);
+        const isToggle = !checkMatch && !headerMatch && trimmed.startsWith('> ');
+        const bulletMatch = !checkMatch && !headerMatch && !isToggle && trimmed.match(/^-\s+(.*)$/);
+
+        if (checkMatch) {
+          pushNode(targetArray, {
+            type: 'taskItem',
+            attrs: { checked: checkMatch[1].toLowerCase() === 'x' },
+            content: [{ type: 'paragraph', content: textContent(checkMatch[2] || '') }],
+          });
+        } else if (headerMatch) {
+          pushNode(targetArray, {
+            type: 'heading',
+            attrs: { level: headerMatch[1].length },
+            content: textContent(headerMatch[2] || ''),
+          });
+        } else if (isToggle) {
+          const children = [];
+          const toggleNode = {
+            type: 'toggleBlock',
+            attrs: { open: true },
+            content: [
+              { type: 'toggleSummary', content: textContent(trimmed.substring(2).trim()) },
+              { type: 'toggleContent', content: children },
+            ],
+          };
+          pushNode(targetArray, toggleNode);
+          stack.push({ children, indentLevel });
+        } else if (bulletMatch) {
+          pushNode(targetArray, {
+            type: 'listItem',
+            content: [{ type: 'paragraph', content: textContent(bulletMatch[1] || '') }],
+          });
+        } else {
+          pushNode(targetArray, {
+            type: 'paragraph',
+            content: textContent(trimmed),
+          });
+        }
+      }
+
+      // Ensure every toggleContent has at least one block (ProseMirror schema: block+)
+      const ensureNonEmptyToggles = (nodes) => {
+        for (const n of nodes) {
+          if (n.type === 'toggleBlock') {
+            const content = n.content[1];
+            if (!content.content || content.content.length === 0) {
+              content.content = [{ type: 'paragraph' }];
+            } else {
+              ensureNonEmptyToggles(content.content);
+            }
+          }
+        }
+      };
+      ensureNonEmptyToggles(root);
+
+      return {
+        type: 'doc',
+        content: root.length > 0 ? root : [{ type: 'paragraph' }],
+      };
+    }
+
+    // =========================================================================
+    // 3. Sample Note (uses your exact stored format)
+    // =========================================================================
+
+    const SAMPLE_DESCRIPTION = `# Project Ideas
+Try tapping between lines or pressing Enter anywhere — the keyboard never drops.
+
+- [ ] Test pressing Enter on a normal line
+- [x] Tap checkboxes without losing keyboard focus
+- [ ] Type "> " on a new line to create a toggle
+
+> Nested Toggle Section
+  This lives inside a collapsible toggle!
+  - [ ] Nested checklist item
+  - Bullet item inside toggle
+  > Even a nested toggle inside a toggle
+    Press Enter on an empty line at the bottom to exit the toggle cleanly.
+
+## Quick Notes
+- Select text across multiple lines & blocks
+- Backspace merges lines smoothly
+- Undo / Redo works across everything`;
+
+    // =========================================================================
+    // 4. Initialize TipTap Editor
+    // =========================================================================
+
+    const editorEl = document.getElementById('editor');
+    const scrollArea = document.getElementById('scrollArea');
+    const rawTextarea = document.getElementById('rawTextarea');
+    const rawTextareaMobile = document.getElementById('rawTextareaMobile');
+    const focusPill = document.getElementById('focusPill');
+    const focusLabel = document.getElementById('focusLabel');
+    const statEnters = document.getElementById('statEnters');
+    const statMoves = document.getElementById('statMoves');
+    const statBlurs = document.getElementById('statBlurs');
+
+    let isFocused = false;
+    let blurCount = 0;
+    let enterCount = 0;
+    let moveCount = 0;
+    let lastAnchorBlock = -1;
+
+    function updateFocusBadge() {
+      focusPill.classList.toggle('active', isFocused);
+      focusLabel.textContent = `${isFocused ? 'Active' : 'Idle'} · ${blurCount} blurs`;
+      statBlurs.textContent = String(blurCount);
+    }
+
+    editorEl.innerHTML = '';
+
+    const editor = new Editor({
+      element: editorEl,
+      extensions: [
+        StarterKit.configure({
+          blockquote: false, // We use "> " for collapsible ToggleBlock instead!
+          heading: { levels: [1, 2, 3] },
+        }),
+        TaskList,
+        TaskItem.configure({
+          nested: true,
+        }),
+        ToggleBlock,
+        ToggleSummary,
+        ToggleContent,
+        Placeholder.configure({
+          placeholder: 'Write something, or type #, -, - [ ], > ...',
+        }),
+      ],
+      content: descriptionToDoc(SAMPLE_DESCRIPTION),
+      editorProps: {
+        scrollThreshold: 40,
+        scrollMargin: 40,
+        handleKeyDown(view, event) {
+          if (event.key === 'Enter') {
+            enterCount += 1;
+            statEnters.textContent = String(enterCount);
+          }
+          return false;
+        },
+      },
+      onFocus() {
+        isFocused = true;
+        updateFocusBadge();
+        scheduleScrollCaretIntoView();
+      },
+      onBlur() {
+        isFocused = false;
+        blurCount += 1;
+        updateFocusBadge();
+      },
+      onSelectionUpdate({ editor }) {
+        const blockPos = editor.state.selection.$from.before(Math.min(1, editor.state.selection.$from.depth));
+        if (lastAnchorBlock !== -1 && blockPos !== lastAnchorBlock) {
+          moveCount += 1;
+          statMoves.textContent = String(moveCount);
+        }
+        lastAnchorBlock = blockPos;
+        syncToolbarState();
+        scheduleScrollCaretIntoView();
+      },
+      onUpdate({ editor }) {
+        syncRawPreview();
+        syncToolbarState();
+        scheduleScrollCaretIntoView();
+      },
+    });
+
+    let scrollRaf = null;
+    function scrollCaretIntoView() {
+      if (!editor || !editor.isFocused || !scrollArea) return;
+      try {
+        const head = editor.state.selection.head;
+        const coords = editor.view.coordsAtPos(head);
+        const containerRect = scrollArea.getBoundingClientRect();
+        const bottomMargin = 28;
+        const topMargin = 20;
+
+        if (coords.bottom > containerRect.bottom - bottomMargin) {
+          const delta = coords.bottom - (containerRect.bottom - bottomMargin);
+          scrollArea.scrollTop += delta;
+        } else if (coords.top < containerRect.top + topMargin) {
+          const delta = (containerRect.top + topMargin) - coords.top;
+          scrollArea.scrollTop = Math.max(0, scrollArea.scrollTop - delta);
+        }
+      } catch (_) {
+        // Ignore transient coordsAtPos during layout changes
+      }
+    }
+
+    function scheduleScrollCaretIntoView() {
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = null;
+        scrollCaretIntoView();
+      });
+    }
+
+    function syncRawPreview() {
+      const desc = docToDescription(editor.getJSON());
+      rawTextarea.value = desc;
+      rawTextareaMobile.value = desc;
+    }
+
+    syncRawPreview();
+
+    // =========================================================================
+    // 5. Toolbar Actions (preventDefault on mousedown keeps keyboard up!)
+    // =========================================================================
+
+    const btnCheck = document.getElementById('btnCheck');
+    const btnToggle = document.getElementById('btnToggle');
+    const btnBullet = document.getElementById('btnBullet');
+    const btnHeading = document.getElementById('btnHeading');
+    const btnTab = document.getElementById('btnTab');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnRedo = document.getElementById('btnRedo');
+
+    function bindToolbarButton(btn, handler) {
+      // Preventing default on pointerdown/mousedown keeps mobile keyboard open!
+      btn.addEventListener('pointerdown', (e) => e.preventDefault());
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        handler();
+        syncToolbarState();
+      });
+    }
+
+    bindToolbarButton(btnCheck, () => {
+      editor.chain().focus().toggleTaskList().run();
+    });
+
+    bindToolbarButton(btnBullet, () => {
+      editor.chain().focus().toggleBulletList().run();
+    });
+
+    bindToolbarButton(btnToggle, () => {
+      const { state } = editor;
+      const { $from } = state.selection;
+      const currentText = $from.parent.isTextblock ? $from.parent.textContent : '';
+      const isEmptyPara = $from.parent.type.name === 'paragraph' && currentText.trim() === '';
+
+      if (isEmptyPara) {
+        // Convert empty paragraph in place (just like insertBlockFromToolbar in your app!)
+        const start = $from.before($from.depth);
+        const end = $from.after($from.depth);
+        editor.commands.command(({ tr, dispatch }) => {
+          const toggleNode = state.schema.nodes.toggleBlock.create({ open: true }, [
+            state.schema.nodes.toggleSummary.create(),
+            state.schema.nodes.toggleContent.create(null, [state.schema.nodes.paragraph.create()]),
+          ]);
+          tr.replaceWith(start, end, toggleNode);
+          tr.setSelection(TextSelection.create(tr.doc, start + 2));
+          if (dispatch) dispatch(tr.scrollIntoView());
+          return true;
+        });
+      } else {
+        // Insert a new toggle right after the current block
+        const insertPos = $from.after($from.depth);
+        editor.commands.command(({ tr, dispatch }) => {
+          const toggleNode = state.schema.nodes.toggleBlock.create({ open: true }, [
+            state.schema.nodes.toggleSummary.create(),
+            state.schema.nodes.toggleContent.create(null, [state.schema.nodes.paragraph.create()]),
+          ]);
+          tr.insert(insertPos, toggleNode);
+          tr.setSelection(TextSelection.create(tr.doc, insertPos + 2));
+          if (dispatch) dispatch(tr.scrollIntoView());
+          return true;
+        });
+      }
+    });
+
+    bindToolbarButton(btnHeading, () => {
+      if (editor.isActive('heading', { level: 1 })) {
+        editor.chain().focus().setHeading({ level: 2 }).run();
+      } else if (editor.isActive('heading', { level: 2 })) {
+        editor.chain().focus().setHeading({ level: 3 }).run();
+      } else if (editor.isActive('heading', { level: 3 })) {
+        editor.chain().focus().setParagraph().run();
+      } else {
+        editor.chain().focus().setHeading({ level: 1 }).run();
+      }
+    });
+
+    bindToolbarButton(btnTab, () => {
+      if (editor.can().sinkListItem('taskItem')) {
+        editor.chain().focus().sinkListItem('taskItem').run();
+      } else if (editor.can().sinkListItem('listItem')) {
+        editor.chain().focus().sinkListItem('listItem').run();
+      } else {
+        editor.chain().focus().insertContent('    ').run();
+      }
+    });
+
+    bindToolbarButton(btnUndo, () => editor.chain().focus().undo().run());
+    bindToolbarButton(btnRedo, () => editor.chain().focus().redo().run());
+
+    function syncToolbarState() {
+      btnCheck.classList.toggle('active', editor.isActive('taskList'));
+      btnBullet.classList.toggle('active', editor.isActive('bulletList'));
+      btnToggle.classList.toggle('active', editor.isActive('toggleBlock'));
+      btnHeading.classList.toggle('active', editor.isActive('heading'));
+      if (editor.isActive('heading', { level: 1 })) btnHeading.textContent = 'H1';
+      else if (editor.isActive('heading', { level: 2 })) btnHeading.textContent = 'H2';
+      else if (editor.isActive('heading', { level: 3 })) btnHeading.textContent = 'H3';
+      else btnHeading.textContent = 'H';
+    }
+
+    // Prevent clicking checkboxes from stealing keyboard focus on desktop/mobile
+    editorEl.addEventListener('mousedown', (e) => {
+      if (e.target && e.target.matches('input[type="checkbox"]')) {
+        e.preventDefault();
+      }
+    });
+
+    // =========================================================================
+    // 6. Header Controls (Theme, Reset, Raw Format Drawer)
+    // =========================================================================
+
+    const btnTheme = document.getElementById('btnTheme');
+    btnTheme.addEventListener('click', () => {
+      const dark = document.body.getAttribute('data-theme') === 'dark';
+      document.body.setAttribute('data-theme', dark ? 'light' : 'dark');
+      btnTheme.textContent = dark ? '☾' : '☀';
+    });
+
+    document.getElementById('btnReset').addEventListener('click', () => {
+      blurCount = 0;
+      enterCount = 0;
+      moveCount = 0;
+      statEnters.textContent = '0';
+      statMoves.textContent = '0';
+      editor.commands.setContent(descriptionToDoc(SAMPLE_DESCRIPTION));
+      syncRawPreview();
+      updateFocusBadge();
+    });
+
+    const sidePanel = document.getElementById('sidePanel');
+    const rawOverlay = document.getElementById('rawOverlay');
+    document.getElementById('btnRawMobile').addEventListener('click', () => {
+      if (window.innerWidth <= 640) {
+        rawOverlay.classList.toggle('open');
+      } else {
+        sidePanel.classList.toggle('hidden');
+      }
+    });
+    document.getElementById('btnCloseRawMobile').addEventListener('click', () => {
+      rawOverlay.classList.remove('open');
+    });
+
+    document.getElementById('btnApplyRaw').addEventListener('click', () => {
+      editor.commands.setContent(descriptionToDoc(rawTextarea.value));
+      syncRawPreview();
+    });
+    document.getElementById('btnApplyRawMobile').addEventListener('click', () => {
+      editor.commands.setContent(descriptionToDoc(rawTextareaMobile.value));
+      syncRawPreview();
+      rawOverlay.classList.remove('open');
+    });
+
+    // =========================================================================
+    // 7. Mobile Keyboard Positioning via visualViewport API
+    // =========================================================================
+
+    const toolbarEl = document.getElementById('toolbar');
+    const appFrame = document.getElementById('appFrame');
+    if (window.visualViewport) {
+      const syncViewport = () => {
+        if (window.innerWidth > 640) {
+          appFrame.style.height = '';
+          appFrame.style.transform = '';
+          return;
+        }
+        appFrame.style.height = `${window.visualViewport.height}px`;
+        appFrame.style.transform = `translateY(${window.visualViewport.offsetTop}px)`;
+        scheduleScrollCaretIntoView();
+      };
+      syncViewport();
+      window.visualViewport.addEventListener('resize', syncViewport);
+      window.visualViewport.addEventListener('scroll', syncViewport);
+    }
+
+    // Expose for quick console inspection
+    window.__tiptapEditor = editor;
+  </script>
+</body>
+</html>

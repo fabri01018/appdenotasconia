@@ -11,7 +11,8 @@ import { useSyncActions } from '@/hooks/useSyncActions';
 import { useTags } from '@/hooks/use-tags';
 import { THEME_SETTING_KEY } from '@/components/ThemeSettingSync';
 import { useTheme } from '@/hooks/useTheme';
-import { dumpDatabaseContents, resetDatabase } from '@/lib/database';
+import { resetDatabase } from '@/lib/database';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -39,6 +40,7 @@ export default function SettingsScreen() {
   const { value: defaultProjectId, setValue: setDefaultProjectId } = useSetting('default_project_id');
   const { isPulling, isPushing, handlePull, handlePush } = useSyncActions();
   const { isEnabled: isSyncEnabled, toggleAutoSync } = useAutoSyncContext();
+  const showSync = isSupabaseConfigured();
   
   const [showTagSelector, setShowTagSelector] = useState(false);
   const [showProjectSelector, setShowProjectSelector] = useState(false);
@@ -55,12 +57,12 @@ export default function SettingsScreen() {
 
   const handleResetDatabase = () => {
     Alert.alert(
-      'Reset Database',
-      'This will delete ALL local data and recreate the database with the new schema. This action cannot be undone!\n\nMake sure to PULL from Supabase first to sync your data.',
+      'Clear All Local Data',
+      'This will permanently delete all your local projects, tasks, tags, and notes on this device. This action cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Reset',
+          text: 'Clear Data',
           style: 'destructive',
           onPress: async () => {
             try {
@@ -71,11 +73,13 @@ export default function SettingsScreen() {
               queryClient.invalidateQueries({ queryKey: ['projects'] });
               queryClient.invalidateQueries({ queryKey: ['tasks'] });
               queryClient.invalidateQueries({ queryKey: ['tags'] });
+              queryClient.invalidateQueries({ queryKey: ['sections'] });
+              queryClient.invalidateQueries({ queryKey: ['filters'] });
               
-              Alert.alert('Success', 'Database reset successfully!');
+              Alert.alert('Success', 'All local data has been cleared.');
             } catch (error) {
               console.error('Reset error:', error);
-              Alert.alert('Error', `Failed to reset database: ${error.message}`);
+              Alert.alert('Error', `Failed to clear data: ${error.message}`);
             } finally {
               setIsResetting(false);
             }
@@ -141,88 +145,44 @@ export default function SettingsScreen() {
           </ThemedView>
         </ThemedView>
 
-        {/* Sync */}
-        <ThemedView style={styles.section}>
-          <ThemedText style={styles.sectionHeader}>Sync</ThemedText>
+        {/* Sync (hidden when Supabase is not configured / local-only mode) */}
+        {showSync && (
+          <ThemedView style={styles.section}>
+            <ThemedText style={styles.sectionHeader}>Sync</ThemedText>
 
-          {/* Enable / Disable Supabase sync */}
-          <View style={[
-            styles.syncToggleRow,
-            {
-              backgroundColor: colorScheme === 'dark' ? '#1c1c1e' : '#f2f2f7',
-              borderColor: colorScheme === 'dark' ? '#3a3a3c' : '#e0e0e0',
-            }
-          ]}>
-            <Ionicons
-              name="cloud-outline"
-              size={20}
-              color={isSyncEnabled ? '#0a7ea4' : (colorScheme === 'dark' ? '#888' : '#999')}
-            />
-            <ThemedView style={styles.syncToggleText}>
-              <ThemedText style={styles.syncToggleLabel}>Supabase Sync</ThemedText>
-              <ThemedText style={styles.syncToggleDescription}>
-                {isSyncEnabled ? 'Auto-sync active every 4 min' : 'Sync paused'}
-              </ThemedText>
-            </ThemedView>
-            <Switch
-              value={isSyncEnabled}
-              onValueChange={toggleAutoSync}
-              trackColor={{ false: '#767577', true: 'rgba(10, 126, 164, 0.5)' }}
-              thumbColor={isSyncEnabled ? '#0a7ea4' : '#f4f3f4'}
-            />
-          </View>
+            {/* Enable / Disable Supabase sync */}
+            <View style={[
+              styles.syncToggleRow,
+              {
+                backgroundColor: colorScheme === 'dark' ? '#1c1c1e' : '#f2f2f7',
+                borderColor: colorScheme === 'dark' ? '#3a3a3c' : '#e0e0e0',
+              }
+            ]}>
+              <Ionicons
+                name="cloud-outline"
+                size={20}
+                color={isSyncEnabled ? '#0a7ea4' : (colorScheme === 'dark' ? '#888' : '#999')}
+              />
+              <ThemedView style={styles.syncToggleText}>
+                <ThemedText style={styles.syncToggleLabel}>Supabase Sync</ThemedText>
+                <ThemedText style={styles.syncToggleDescription}>
+                  {isSyncEnabled ? 'Auto-sync active every 4 min' : 'Sync paused'}
+                </ThemedText>
+              </ThemedView>
+              <Switch
+                value={isSyncEnabled}
+                onValueChange={toggleAutoSync}
+                trackColor={{ false: '#767577', true: 'rgba(10, 126, 164, 0.5)' }}
+                thumbColor={isSyncEnabled ? '#0a7ea4' : '#f4f3f4'}
+              />
+            </View>
 
-          <View style={[styles.syncButtonsContainer, !isSyncEnabled && styles.syncButtonsDisabled]}>
-            <PushButton onPress={handlePush} disabled={isPushing || !isSyncEnabled} />
-            <PullButton onPress={handlePull} disabled={isPulling || !isSyncEnabled} />
-          </View>
-        </ThemedView>
-        
-        {/* Test Button */}
-        <TouchableOpacity 
-          style={[
-            styles.button,
-            { 
-              backgroundColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.05)',
-              borderColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.1)'
-            }
-          ]}
-          onPress={() => router.push('/test')}
-          activeOpacity={0.7}
-        >
-          <Ionicons 
-            name="flask-outline" 
-            size={24} 
-            color={colorScheme === 'dark' ? '#fff' : '#000'} 
-          />
-          <ThemedView style={styles.settingContent}>
-            <ThemedText style={styles.buttonTitle}>Test</ThemedText>
-            <ThemedText style={styles.settingDescription}>Open Test Screen</ThemedText>
+            <View style={[styles.syncButtonsContainer, !isSyncEnabled && styles.syncButtonsDisabled]}>
+              <PushButton onPress={handlePush} disabled={isPushing || !isSyncEnabled} />
+              <PullButton onPress={handlePull} disabled={isPulling || !isSyncEnabled} />
+            </View>
           </ThemedView>
-        </TouchableOpacity>
-        
-        {/* Blocks Button */}
-        <TouchableOpacity 
-          style={[
-            styles.button,
-            { 
-              backgroundColor: colorScheme === 'dark' ? 'rgba(0, 122, 255, 0.2)' : 'rgba(0, 122, 255, 0.1)',
-              borderColor: colorScheme === 'dark' ? 'rgba(0, 122, 255, 0.4)' : 'rgba(0, 122, 255, 0.3)'
-            }
-          ]}
-          onPress={() => router.push('/blocks')}
-          activeOpacity={0.7}
-        >
-          <Ionicons 
-            name="cube-outline" 
-            size={24} 
-            color="#007AFF" 
-          />
-          <ThemedView style={styles.settingContent}>
-            <ThemedText style={[styles.buttonTitle, { color: '#007AFF' }]}>Blocks</ThemedText>
-            <ThemedText style={styles.settingDescription}>Open Blocks Screen</ThemedText>
-          </ThemedView>
-        </TouchableOpacity>
+        )}
         
         {/* Tags Button */}
         <TouchableOpacity 
@@ -570,34 +530,7 @@ export default function SettingsScreen() {
           )}
         </ThemedView>
 
-        {/* Dump Database Button */}
-        <TouchableOpacity 
-          style={[
-            styles.button,
-            { 
-              backgroundColor: colorScheme === 'dark' ? 'rgba(90, 200, 250, 0.2)' : 'rgba(90, 200, 250, 0.1)',
-              borderColor: colorScheme === 'dark' ? 'rgba(90, 200, 250, 0.4)' : 'rgba(90, 200, 250, 0.3)',
-              marginTop: 16
-            }
-          ]}
-          onPress={async () => {
-            const success = await dumpDatabaseContents();
-            if (success) {
-              Alert.alert('Success', 'Database contents dumped to console. Check your terminal.');
-            } else {
-              Alert.alert('Error', 'Failed to dump database contents.');
-            }
-          }}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="list-outline" size={24} color="#5AC8FA" />
-          <ThemedView style={styles.settingContent}>
-            <ThemedText style={[styles.buttonTitle, { color: '#5AC8FA' }]}>Dump Database</ThemedText>
-            <ThemedText style={styles.settingDescription}>Print all tables and data to the console</ThemedText>
-          </ThemedView>
-        </TouchableOpacity>
-
-        {/* Reset Database Button */}
+        {/* Clear Local Data Button */}
         <TouchableOpacity 
           style={[
             styles.dangerButton,
@@ -610,10 +543,10 @@ export default function SettingsScreen() {
           activeOpacity={0.7}
           disabled={isResetting}
         >
-          <Ionicons name="refresh" size={24} color="#FF3B30" />
+          <Ionicons name="trash-outline" size={24} color="#FF3B30" />
           <ThemedView style={styles.settingContent}>
-            <ThemedText style={[styles.dangerButtonTitle, { color: '#FF3B30' }]}>Reset DB Schema</ThemedText>
-            <ThemedText style={styles.settingDescription}>Delete all local data and recreate database</ThemedText>
+            <ThemedText style={[styles.dangerButtonTitle, { color: '#FF3B30' }]}>Clear All Local Data</ThemedText>
+            <ThemedText style={styles.settingDescription}>Delete all projects, tasks, tags, and notes on this device</ThemedText>
           </ThemedView>
           {isResetting && (
             <Ionicons name="hourglass" size={20} color="#FF3B30" />

@@ -36,9 +36,6 @@ function ThemedApp() {
             <Stack.Screen name="snippets" options={{ headerShown: false }} />
             <Stack.Screen name="ai" options={{ headerShown: false }} />
             <Stack.Screen name="ai-settings" options={{ headerShown: false }} />
-            <Stack.Screen name="test" options={{ headerShown: false }} />
-            <Stack.Screen name="blocks" options={{ headerShown: false }} />
-            <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
           </Stack>
         </DraggableSidebar>
         <FloatingNoteBubble />

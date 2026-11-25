@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import SnippetPickerModal from '@/components/snippets/SnippetPickerModal';
 
-export default function TaskTextEditMode({ blocks, onSave, onCancel }) {
+export default function TaskTextEditMode({ description, blocks, onSave, onCancel }) {
   const colorScheme = useColorScheme();
   const [text, setText] = useState('');
   const [selection, setSelection] = useState({ start: 0, end: 0 });
@@ -17,11 +17,12 @@ export default function TaskTextEditMode({ blocks, onSave, onCancel }) {
   const [dismissedTokenStart, setDismissedTokenStart] = useState(null);
   const { snippets } = useSnippets();
   
-  // Initialize text from blocks
+  // Initialize text from description string (or fallback to blocks array for backward compatibility)
   useEffect(() => {
-    const initialText = blocksToDescription(blocks);
+    const initialText =
+      typeof description === 'string' ? description : blocksToDescription(blocks);
     setText(initialText);
-  }, [blocks]);
+  }, [description, blocks]);
 
   // Detect active "/query" near cursor and toggle picker
   useEffect(() => {

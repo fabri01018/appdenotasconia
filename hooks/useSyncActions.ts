@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert } from 'react-native';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { pushAllLocalChanges } from '../lib/sync/@sync_fabrizio';
 import { pullAllFromSupabase } from '../lib/sync/syncpull/syncpull';
 
@@ -17,7 +18,7 @@ export function useSyncActions() {
   };
 
   const handlePull = async () => {
-    if (isPulling) return;
+    if (!isSupabaseConfigured() || isPulling) return;
     setIsPulling(true);
     try {
       const result = await pullAllFromSupabase();
@@ -36,7 +37,7 @@ export function useSyncActions() {
   };
 
   const handlePush = async () => {
-    if (isPushing) return;
+    if (!isSupabaseConfigured() || isPushing) return;
     setIsPushing(true);
     try {
       const result = await pushAllLocalChanges();

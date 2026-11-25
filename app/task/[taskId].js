@@ -5,8 +5,8 @@ import { KeyboardAvoidingView, Platform, Switch, TouchableOpacity, View } from '
 
 import AddTaskModal from '@/components/add-task-modal';
 import AIView from '@/components/AIView';
+import RichNoteEditor from '@/components/editor/RichNoteEditor';
 import PromptsSelectionModal from '@/components/prompts-selection-modal';
-import EditingToolbar from '@/components/task-detail/EditingToolbar';
 import AIProcessingModal from '@/components/task-detail/modals/AIProcessingModal';
 import HierarchyNavigationModal from '@/components/task-detail/modals/HierarchyNavigationModal';
 import ProjectSelectionModal from '@/components/task-detail/modals/ProjectSelectionModal';
@@ -14,7 +14,6 @@ import SectionSelectionModal from '@/components/task-detail/modals/SectionSelect
 import TagSelectionModal from '@/components/task-detail/modals/TagSelectionModal';
 import TaskMenuModal from '@/components/task-detail/modals/TaskMenuModal';
 import { styles } from '@/components/task-detail/task-detail-styles';
-import TaskBlocksSection from '@/components/task-detail/TaskBlocksSection';
 import TaskHeader from '@/components/task-detail/TaskHeader';
 import TaskLoadingState from '@/components/task-detail/TaskLoadingState';
 import TaskTagsDisplay from '@/components/task-detail/TaskTagsDisplay';
@@ -23,26 +22,28 @@ import TaskTitleSection from '@/components/task-detail/TaskTitleSection';
 import TaskSelectionModal from '@/components/task-selection-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { useBlocksForTask } from '@/hooks/task-detail/useBlocksForTask';
+import { useNoteDescription } from '@/hooks/task-detail/useNoteDescription';
 import { useTaskActions } from '@/hooks/task-detail/useTaskActions';
 import { useTaskDetail } from '@/hooks/task-detail/useTaskDetail';
 import { useTaskEditing } from '@/hooks/task-detail/useTaskEditing';
 import { useTaskModals } from '@/hooks/task-detail/useTaskModals';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProjects } from '@/hooks/use-projects';
 import { useSectionsByProject } from '@/hooks/use-sections';
 import { useTags } from '@/hooks/use-tags';
 import { useFloatingNote } from '@/hooks/useFloatingNote';
-import { descriptionToBlocks } from '@/lib/blocks-utils';
 
 export default function TaskDetailScreen() {
   const { taskId } = useLocalSearchParams();
   const router = useRouter();
+  const colorScheme = useColorScheme();
   const [viewMode, setViewMode] = useState('note');
   const [isTextMode, setIsTextMode] = useState(false);
   const [showAddSubtaskModal, setShowAddSubtaskModal] = useState(false);
   const [showParentSelectionModal, setShowParentSelectionModal] = useState(false);
   const [showHierarchyModal, setShowHierarchyModal] = useState(false);
   const aiViewRef = useRef(null);
+  const editorRef = useRef(null);
 
   // Data hooks
   const { task, tags, loading, setTask, setTags, refreshTask } = useTaskDetail(taskId);
@@ -70,20 +71,42 @@ export default function TaskDetailScreen() {
   const modals = useTaskModals();
   const editing = useTaskEditing(taskId, task, setTask);
   const actions = useTaskActions(taskId, task, setTask, setTags, refreshTask);
-  
+
   // Floating note hook
   const floatingNote = useFloatingNote();
-  
+
   // Refresh floating note when task updates (if this is the active floating note)
   React.useEffect(() => {
     if (floatingNote.isVisible && floatingNote.taskId === parseInt(taskId) && task) {
       floatingNote.refreshTaskData();
     }
   }, [task?.title, task?.description, task?.project_id]);
-  
-  // Blocks hook - single instance shared between toolbar and blocks section
-  // Pass task and setTask from useTaskDetail to unify task state
-  const blocksApi = useBlocksForTask(taskId, task, setTask);
+
+  // Keep latest title ref for conflict-free saves from useNoteDescription
+  const latestTitleRef = useRef(editing.title);
+  latestTitleRef.current = editing.title;
+
+  // Single-surface TipTap note description hook
+  const noteApi = useNoteDescription(taskId, task, setTask, {
+    getLatestTitle: () => latestTitleRef.current,
+  });
+
+  // Flush any pending debounced edits from WebView -> hook -> SQLite
+  const flushNoteEdits = useCallback(() => {
+    editorRef.current?.flush();
+    noteApi.flushSave();
+  }, [noteApi.flushSave]);
+
+  const handleViewModeChange = (toAI) => {
+    if (toAI) {
+      flushNoteEdits();
+    }
+    setViewMode(toAI ? 'ai' : 'note');
+  };
+
+  const handleTitleFocus = () => {
+    flushNoteEdits();
+  };
 
   // Modal handlers
   const handleChangeProject = () => {
@@ -99,6 +122,7 @@ export default function TaskDetailScreen() {
   };
 
   const handleAIFeature = () => {
+    flushNoteEdits();
     modals.closeMenuModal(); // Close the menu first
     router.push(`/ai?taskId=${taskId}`); // Navigate to AI screen with taskId parameter
   };
@@ -116,7 +140,14 @@ export default function TaskDetailScreen() {
   };
 
   const handleSelectPrompt = (prompt) => {
-    actions.handleSelectPrompt(prompt, editing.setDescription, modals.closePromptsModal);
+    actions.handleSelectPrompt(
+      prompt,
+      (nextDescription) => {
+        editing.setDescription(nextDescription);
+        noteApi.replaceDescription(nextDescription);
+      },
+      modals.closePromptsModal
+    );
   };
 
   const handleAddSubtask = () => {
@@ -135,7 +166,7 @@ export default function TaskDetailScreen() {
 
   const handleCreateFloatingNote = () => {
     if (!taskId) return;
-    
+
     // If floating note is already active for this task, toggle it off
     if (floatingNote.isVisible && floatingNote.taskId === parseInt(taskId)) {
       floatingNote.hideFloatingNote();
@@ -143,7 +174,7 @@ export default function TaskDetailScreen() {
       // Create or switch to this task's floating note
       floatingNote.createFloatingNote(parseInt(taskId));
     }
-    
+
     modals.closeMenuModal();
   };
 
@@ -152,28 +183,22 @@ export default function TaskDetailScreen() {
     floatingNote.deleteFloatingNote();
     modals.closeMenuModal();
   };
-  
+
   const handleNavigateTask = (newTaskId) => {
+    flushNoteEdits();
     setShowHierarchyModal(false);
     router.push(`/task/${newTaskId}`);
   };
 
   // Text Edit Mode Handlers
   const handleEditAsText = () => {
+    flushNoteEdits();
     modals.closeMenuModal();
     setIsTextMode(true);
   };
 
   const handleSaveText = (newText) => {
-    console.log('Saving text:', newText);
-    
-    // Convert the edited text back to blocks
-    const newBlocks = descriptionToBlocks(newText);
-    
-    // Update the blocks state and save to backend
-    blocksApi.updateAllBlocks(newBlocks);
-    
-    // Exit text mode
+    noteApi.replaceDescription(newText);
     setIsTextMode(false);
   };
 
@@ -185,7 +210,7 @@ export default function TaskDetailScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <TaskHeader 
+      <TaskHeader
         task={task}
         onChangeProject={handleChangeProject}
         onOpenMenu={modals.openMenuModal}
@@ -196,32 +221,34 @@ export default function TaskDetailScreen() {
       <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 0 }}>
         <View style={styles.dateRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <TouchableOpacity 
-                onPress={() => setShowHierarchyModal(true)}
-                style={{ 
-                    marginRight: 4, 
-                    padding: 4,
-                    backgroundColor: 'rgba(10, 126, 164, 0.1)',
-                    borderRadius: 8
-                }}
+            <TouchableOpacity
+              onPress={() => setShowHierarchyModal(true)}
+              style={{
+                marginRight: 4,
+                padding: 4,
+                backgroundColor: 'rgba(10, 126, 164, 0.1)',
+                borderRadius: 8,
+              }}
             >
-                <Ionicons name="git-merge-outline" size={20} color="#0a7ea4" />
+              <Ionicons name="git-merge-outline" size={20} color="#0a7ea4" />
             </TouchableOpacity>
-            
+
             {viewMode === 'ai' && (
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={() => aiViewRef.current?.startNewChat()}
                 style={{ marginRight: 8, padding: 4 }}
               >
                 <Ionicons name="add-circle-outline" size={20} color="#0a7ea4" />
               </TouchableOpacity>
             )}
-            <ThemedText style={{ fontSize: 12, color: '#888' }}>{viewMode === 'ai' ? 'AI' : 'Note'}</ThemedText>
-            <Switch  
-              value={viewMode === 'ai'} 
-              onValueChange={(val) => setViewMode(val ? 'ai' : 'note')}
-              trackColor={{ false: "#767577", true: "rgba(10, 126, 164, 0.5)" }}
-              thumbColor={viewMode === 'ai' ? "#0a7ea4" : "#f4f3f4"}
+            <ThemedText style={{ fontSize: 12, color: '#888' }}>
+              {viewMode === 'ai' ? 'AI' : 'Note'}
+            </ThemedText>
+            <Switch
+              value={viewMode === 'ai'}
+              onValueChange={handleViewModeChange}
+              trackColor={{ false: '#767577', true: 'rgba(10, 126, 164, 0.5)' }}
+              thumbColor={viewMode === 'ai' ? '#0a7ea4' : '#f4f3f4'}
             />
           </View>
         </View>
@@ -229,59 +256,51 @@ export default function TaskDetailScreen() {
 
       {viewMode === 'note' ? (
         isTextMode ? (
-          <TaskTextEditMode 
-            blocks={blocksApi.blocks}
+          <TaskTextEditMode
+            description={noteApi.description}
             onSave={handleSaveText}
             onCancel={() => setIsTextMode(false)}
           />
         ) : (
-          <KeyboardAvoidingView 
-            style={[styles.content, { paddingTop: 0 }]}
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
           >
-            <TaskTitleSection
-              title={editing.title}
-              onTitleChange={editing.setTitle}
-              saveStatus={editing.titleSaveStatus}
-              onFocus={blocksApi.handleTitleFocus}
-            />
+            <View style={{ paddingHorizontal: 14 }}>
+              <TaskTitleSection
+                title={editing.title}
+                onTitleChange={editing.setTitle}
+                saveStatus={editing.titleSaveStatus}
+                onFocus={handleTitleFocus}
+              />
 
-            <TaskBlocksSection 
-              loading={blocksApi.loading}
-              blocks={blocksApi.blocks}
-              focusedBlockId={blocksApi.focusedBlockId}
-              pendingFocusId={blocksApi.pendingFocusId}
-              onClearPendingFocus={blocksApi.clearPendingFocus}
-              saveStatus={blocksApi.saveStatus}
-              onSave={blocksApi.handleSave}
-              onAddBlock={blocksApi.addBlock}
-              onDeleteBlock={blocksApi.deleteBlock}
-              onEnterPress={blocksApi.handleEnterPress}
-              onTextChange={blocksApi.handleTextChange}
-              onToggle={blocksApi.handleToggle}
-              onAddChildBlock={blocksApi.addChildBlock}
-              onAddChildToggle={blocksApi.addChildToggle}
-              onBackspaceOnEmpty={blocksApi.handleBackspaceOnEmpty}
-              onCheckToggle={blocksApi.handleCheckToggle}
-              onBlockFocus={blocksApi.handleBlockFocus}
-              onBlockBlur={blocksApi.handleBlockBlur}
-              onSelectionChange={blocksApi.handleSelectionChange}
-            >
-              <TaskTagsDisplay 
-                tags={tags} 
+              <TaskTagsDisplay
+                tags={tags}
                 onRemoveTag={(tagId) => actions.handleRemoveTag(tagId)}
               />
-            </TaskBlocksSection>
+            </View>
+
+            <RichNoteEditor
+              ref={editorRef}
+              description={noteApi.description}
+              externalVersion={noteApi.externalVersion}
+              theme={colorScheme === 'dark' ? 'dark' : 'light'}
+              loading={noteApi.loading}
+              saveStatus={noteApi.saveStatus}
+              onChange={noteApi.handleEditorChange}
+              onFocus={noteApi.handleEditorFocus}
+              onBlur={noteApi.handleEditorBlur}
+            />
           </KeyboardAvoidingView>
         )
       ) : (
         <View style={{ flex: 1 }}>
-          <AIView 
+          <AIView
             ref={aiViewRef}
-            taskId={taskId} 
-            initialTask={task} 
-            showHeader={false} 
+            taskId={taskId}
+            initialTask={task}
+            showHeader={false}
           />
         </View>
       )}
@@ -291,7 +310,7 @@ export default function TaskDetailScreen() {
         visible={showAddSubtaskModal}
         onClose={() => setShowAddSubtaskModal(false)}
         projectId={task?.project_id}
-        projectName={projects.find(p => p.id === task?.project_id)?.name}
+        projectName={projects.find((p) => p.id === task?.project_id)?.name}
         parentId={taskId}
       />
 
@@ -321,7 +340,7 @@ export default function TaskDetailScreen() {
         excludeTaskId={parseInt(taskId)}
         projectId={task?.project_id}
       />
-      
+
       <HierarchyNavigationModal
         visible={showHierarchyModal}
         onClose={() => setShowHierarchyModal(false)}
@@ -366,16 +385,6 @@ export default function TaskDetailScreen() {
       />
 
       <AIProcessingModal visible={actions.isProcessingAI} />
-
-      {/* Editing Toolbar - Only visible in note mode and not in text mode */}
-      {viewMode === 'note' && !isTextMode && (
-        <EditingToolbar 
-          visible={true}
-          onAddToggleBlock={() => blocksApi.insertBlockFromToolbar('toggle')}
-          onAddCheckBlock={() => blocksApi.insertBlockFromToolbar('check')}
-          onInsertTab={blocksApi.handleInsertTab}
-        />
-      )}
     </ThemedView>
   );
 }

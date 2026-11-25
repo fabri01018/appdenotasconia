@@ -139,8 +139,8 @@ export const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   tagsSection: {
-    marginTop: 16,
-    paddingBottom: 12,
+    marginTop: 4,
+    paddingBottom: 6,
   },
   tagsHeader: {
     flexDirection: 'row',
