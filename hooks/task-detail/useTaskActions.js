@@ -1,6 +1,6 @@
 import { PIN_TAG_NAME } from '@/constants/pin';
 import { TEMPLATE_TAG_NAME } from '@/constants/templates';
-import { sendMessageToClaude } from '@/lib/claude-api';
+import { sendMessageToAI } from '@/lib/ai-api';
 import { getOrCreateTag } from '@/repositories/tags';
 import { addTagToTask, getTaskTags, removeTagFromTask, updateTask } from '@/repositories/tasks';
 import { useQueryClient } from '@tanstack/react-query';
@@ -157,8 +157,8 @@ export function useTaskActions(taskId, task, setTask, setTags, refreshTask) {
       // Use the task description (or title if no description) as the user message
       const userMessage = task.description || task.title || '';
       
-      // Send to Claude API with the prompt as system message
-      const response = await sendMessageToClaude(userMessage, [], prompt);
+      // Send to active AI provider with the prompt as system message
+      const response = await sendMessageToAI(userMessage, [], prompt);
       
       if (response.error) {
         Alert.alert('Error', response.error);

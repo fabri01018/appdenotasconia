@@ -552,6 +552,27 @@ export default function SettingsScreen() {
             <Ionicons name="hourglass" size={20} color="#FF3B30" />
           )}
         </TouchableOpacity>
+
+        <ThemedView style={styles.section}>
+          <ThemedText style={styles.sectionHeader}>Legal</ThemedText>
+          <TouchableOpacity
+            style={[
+              styles.button,
+              {
+                backgroundColor: colorScheme === 'dark' ? 'rgba(10, 126, 164, 0.2)' : 'rgba(10, 126, 164, 0.1)',
+                borderColor: colorScheme === 'dark' ? 'rgba(10, 126, 164, 0.4)' : 'rgba(10, 126, 164, 0.3)',
+              },
+            ]}
+            onPress={() => router.push('/privacy-policy')}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="shield-checkmark-outline" size={24} color="#0a7ea4" />
+            <ThemedView style={styles.settingContent}>
+              <ThemedText style={[styles.buttonTitle, { color: '#0a7ea4' }]}>Privacy Policy</ThemedText>
+              <ThemedText style={styles.settingDescription}>How Thinknote handles your data</ThemedText>
+            </ThemedView>
+          </TouchableOpacity>
+        </ThemedView>
       </ScrollView>
     </ThemedView>
   );

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Switch, TouchableOpacity, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, Switch, TouchableOpacity, View } from 'react-native';
 
 import AddTaskModal from '@/components/add-task-modal';
 import AIView from '@/components/AIView';
@@ -98,6 +98,7 @@ export default function TaskDetailScreen() {
   }, [noteApi.flushSave]);
 
   const handleViewModeChange = (toAI) => {
+    Keyboard.dismiss();
     if (toAI) {
       flushNoteEdits();
     }

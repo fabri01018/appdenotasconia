@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function roleColor(role, isDark) {
   if (role === 'user') return isDark ? '#60A5FA' : '#2563eb';
-  if (role === 'assistant') return isDark ? '#4ADE80' : '#16a34a';
+  if (role === 'assistant' || role === 'model') return isDark ? '#4ADE80' : '#16a34a';
   return isDark ? '#FB923C' : '#ea580c';
 }
 
@@ -25,11 +25,77 @@ function contentPreview(content) {
   if (!content) return '—';
   if (typeof content === 'string') return content.slice(0, 120) + (content.length > 120 ? '…' : '');
   if (Array.isArray(content)) {
-    const first = content.find(b => b.type === 'text' || b.type === 'tool_result');
-    const text = first?.text || first?.content || JSON.stringify(first);
+    const first = content.find(
+      b => b?.type === 'text' || b?.type === 'tool_result' || typeof b?.text === 'string' || b?.functionCall || b?.functionResponse
+    );
+    const text =
+      first?.text ||
+      first?.content ||
+      (first?.functionCall ? `fn:${first.functionCall.name}` : null) ||
+      (first?.functionResponse ? `res:${first.functionResponse.name}` : null) ||
+      JSON.stringify(first || content[0]);
     return String(text || '').slice(0, 120) + (String(text || '').length > 120 ? '…' : '');
   }
   return JSON.stringify(content).slice(0, 120) + '…';
+}
+
+function getCallModel(call) {
+  return call?.model || call?.requestBody?.model || '—';
+}
+
+function getCallMaxTokens(rb) {
+  if (!rb) return '—';
+  const val = rb.max_tokens ?? rb.max_completion_tokens ?? rb.generationConfig?.maxOutputTokens;
+  return val !== undefined ? String(val) : '—';
+}
+
+function getCallSystem(rb) {
+  if (!rb) return null;
+  if (typeof rb.system === 'string') return rb.system;
+  if (rb.systemInstruction?.parts) {
+    return rb.systemInstruction.parts
+      .map(p => p.text)
+      .filter(Boolean)
+      .join('\n');
+  }
+  return null;
+}
+
+function getCallMessages(rb) {
+  if (!rb) return [];
+  if (Array.isArray(rb.messages)) return rb.messages;
+  if (Array.isArray(rb.contents)) {
+    return rb.contents.map(c => ({
+      role: c.role || 'user',
+      content: c.parts,
+    }));
+  }
+  return [];
+}
+
+function getCallTools(rb) {
+  if (!rb || !Array.isArray(rb.tools)) return [];
+  const normalized = [];
+  for (const tool of rb.tools) {
+    if (tool?.type === 'function' && tool.function) {
+      normalized.push({
+        name: tool.function.name,
+        description: tool.function.description,
+        input_schema: tool.function.parameters,
+      });
+    } else if (Array.isArray(tool?.functionDeclarations)) {
+      for (const decl of tool.functionDeclarations) {
+        normalized.push({
+          name: decl.name,
+          description: decl.description,
+          input_schema: decl.parameters,
+        });
+      }
+    } else if (tool?.name) {
+      normalized.push(tool);
+    }
+  }
+  return normalized;
 }
 
 function contentFull(content) {
@@ -329,6 +395,9 @@ export default function DevLogModal({ visible, onClose, calls = [] }) {
 
   const selectedCall = selectedIdx !== null ? calls[selectedIdx] : null;
   const rb = selectedCall?.requestBody;
+  const selectedSystem = getCallSystem(rb);
+  const selectedMessages = getCallMessages(rb);
+  const selectedTools = getCallTools(rb);
 
   return (
     <Modal
@@ -386,8 +455,11 @@ export default function DevLogModal({ visible, onClose, calls = [] }) {
           >
             {/* Meta chips */}
             <View style={[styles.metaRow, { backgroundColor: cardBg, borderColor: border }]}>
-              <MetaChip label="Model" value={rb.model} isDark={isDark} />
-              <MetaChip label="Max Tokens" value={String(rb.max_tokens ?? '—')} isDark={isDark} />
+              {selectedCall.providerName && (
+                <MetaChip label="Provider" value={selectedCall.providerName} isDark={isDark} accent />
+              )}
+              <MetaChip label="Model" value={getCallModel(selectedCall)} isDark={isDark} />
+              <MetaChip label="Max Tokens" value={getCallMaxTokens(rb)} isDark={isDark} />
               <MetaChip label="Time" value={selectedCall.timestamp} isDark={isDark} />
               {selectedCall.iteration > 1 && (
                 <MetaChip label="Iteration" value={String(selectedCall.iteration)} isDark={isDark} accent />
@@ -403,45 +475,45 @@ export default function DevLogModal({ visible, onClose, calls = [] }) {
               /* Structured collapsible sections */
               <>
                 {/* System prompt */}
-                {rb.system && (
+                {selectedSystem && (
                   <CollapsibleSection
                     title="system"
-                    subtitle={rb.system.slice(0, 60) + '…'}
+                    subtitle={selectedSystem.slice(0, 60) + '…'}
                     accent={isDark ? '#FB923C' : '#ea580c'}
                     isDark={isDark}
                     defaultOpen={false}
                   >
                     <Text style={{ color: isDark ? '#E2E8F0' : '#1e293b', fontSize: 13, lineHeight: 20 }}>
-                      {rb.system}
+                      {selectedSystem}
                     </Text>
                   </CollapsibleSection>
                 )}
 
                 {/* Messages */}
-                {rb.messages && (
+                {selectedMessages.length > 0 && (
                   <CollapsibleSection
                     title="messages"
-                    badge={rb.messages.length}
+                    badge={selectedMessages.length}
                     accent={accentColor}
                     isDark={isDark}
                     defaultOpen={true}
                   >
-                    {rb.messages.map((msg, i) => (
+                    {selectedMessages.map((msg, i) => (
                       <MessageRow key={i} msg={msg} idx={i} isDark={isDark} />
                     ))}
                   </CollapsibleSection>
                 )}
 
                 {/* Tools */}
-                {rb.tools && rb.tools.length > 0 && (
+                {selectedTools.length > 0 && (
                   <CollapsibleSection
                     title="tools"
-                    badge={rb.tools.length}
+                    badge={selectedTools.length}
                     accent={isDark ? '#C084FC' : '#7c3aed'}
                     isDark={isDark}
                     defaultOpen={false}
                   >
-                    {rb.tools.map((tool, i) => (
+                    {selectedTools.map((tool, i) => (
                       <ToolRow key={i} tool={tool} isDark={isDark} />
                     ))}
                   </CollapsibleSection>
@@ -449,7 +521,7 @@ export default function DevLogModal({ visible, onClose, calls = [] }) {
 
                 {/* Other scalar fields */}
                 {Object.entries(rb)
-                  .filter(([k]) => !['model', 'max_tokens', 'system', 'messages', 'tools'].includes(k))
+                  .filter(([k]) => !['model', 'max_tokens', 'max_completion_tokens', 'system', 'systemInstruction', 'messages', 'contents', 'tools', 'generationConfig'].includes(k))
                   .map(([k, v]) => (
                     <CollapsibleSection
                       key={k}
@@ -497,11 +569,12 @@ export default function DevLogModal({ visible, onClose, calls = [] }) {
                     </View>
                     <View style={styles.callInfo}>
                       <Text style={[styles.callModel, { color: textColor }]} numberOfLines={1}>
-                        {call.requestBody.model}
+                        {call.providerName ? `${call.providerName} · ` : ''}
+                        {getCallModel(call)}
                       </Text>
                       <Text style={[styles.callMeta, { color: mutedColor }]} numberOfLines={1}>
-                        {call.requestBody.messages?.length ?? 0} msg
-                        {call.requestBody.messages?.length !== 1 ? 's' : ''}
+                        {getCallMessages(call.requestBody).length} msg
+                        {getCallMessages(call.requestBody).length !== 1 ? 's' : ''}
                         {'  ·  '}
                         {call.timestamp}
                         {call.iteration > 1 ? `  ·  tool follow-up #${call.iteration}` : ''}

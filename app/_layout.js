@@ -32,6 +32,7 @@ function ThemedApp() {
             <Stack.Screen name="project/[projectId]" options={{ headerShown: false }} />
             <Stack.Screen name="task/[taskId]" options={{ headerShown: false }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
+            <Stack.Screen name="privacy-policy" options={{ headerShown: false }} />
             <Stack.Screen name="tags" options={{ headerShown: false }} />
             <Stack.Screen name="snippets" options={{ headerShown: false }} />
             <Stack.Screen name="ai" options={{ headerShown: false }} />

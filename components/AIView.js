@@ -6,11 +6,12 @@ import TaskSelectionModal from '@/components/task-selection-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import VoiceInputButton from '@/components/VoiceInputButton';
+import { DEFAULT_AI_PROVIDER_ID, getProviderById } from '@/constants/ai-providers';
 import { AI_SETTING_KEYS, boolFromSetting } from '@/constants/ai-settings';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useSetting } from '@/hooks/use-settings';
 import { useDeepgramTTS } from '@/hooks/useDeepgramTTS';
-import { sendMessageToClaude } from '@/lib/claude-api';
+import { sendMessageToAI } from '@/lib/ai-api';
 import { formatMultipleTasksContext } from '@/lib/context-utils';
 import {
     addChatMessage,
@@ -23,11 +24,11 @@ import { getTaskById } from '@/repositories/tasks';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    KeyboardAvoidingView,
+    Keyboard,
     Platform,
     ScrollView,
     StyleSheet,
@@ -44,9 +45,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [inputText, setInputText] = useState('');
-  const [messages, setMessages] = useState([
-    { id: Date.now(), text: 'Hello! How can I help you today?', isUser: false },
-  ]);
+  const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [showPromptsModal, setShowPromptsModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -55,6 +54,13 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
   const { value: savedSystemPrompt } = useSetting(AI_SETTING_KEYS.DEFAULT_SYSTEM_PROMPT);
   const { value: savedVoiceMode } = useSetting(AI_SETTING_KEYS.VOICE_MODE_DEFAULT);
   const { value: savedToolsDisabled } = useSetting(AI_SETTING_KEYS.TOOLS_DISABLED_DEFAULT);
+  const { value: savedActiveProvider } = useSetting(AI_SETTING_KEYS.ACTIVE_PROVIDER);
+  const activeProvider = getProviderById(savedActiveProvider || DEFAULT_AI_PROVIDER_ID);
+  const { value: activeProviderModel } = useSetting(activeProvider.modelSettingKey);
+  const activeModelLabel =
+    (activeProviderModel && activeProviderModel.trim()) ||
+    activeProvider.defaultModel ||
+    'Set model';
 
   const [systemMessage, setSystemMessage] = useState(initialSystemPrompt || null);
   const [showContextModal, setShowContextModal] = useState(false);
@@ -63,6 +69,51 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
   const [voiceMode, setVoiceMode] = useState(false);
   const scrollViewRef = useRef(null);
   const textInputRef = useRef(null);
+
+  // Keyboard avoidance that works reliably on Android edge-to-edge (API 35+),
+  // Android adjustResize, and iOS — both standalone (/ai) and embedded in TaskDetailScreen.
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const baseContainerHeightRef = useRef(0);
+  const currentContainerHeightRef = useRef(0);
+  const rawKeyboardHeightRef = useRef(0);
+
+  const computeKeyboardOffset = useCallback((kbHeight) => {
+    if (!kbHeight || kbHeight <= 0) return 0;
+    if (Platform.OS === 'ios') return kbHeight;
+    // If Android already resized the window (adjustResize), subtract the amount
+    // the outer container already shrank so we don't double-pad.
+    const baseHeight = baseContainerHeightRef.current;
+    const currentHeight = currentContainerHeightRef.current;
+    const rawShrunk =
+      baseHeight > 0 && currentHeight > 0
+        ? Math.max(0, baseHeight - currentHeight)
+        : 0;
+    const osShrunk = rawShrunk > 20 ? rawShrunk : 0;
+    if (osShrunk > 0) {
+      return Math.max(0, kbHeight - osShrunk);
+    }
+    // Under Android edge-to-edge, e.endCoordinates.height excludes the bottom
+    // system navigation bar inset while the view extends behind it.
+    return kbHeight + insets.bottom;
+  }, [insets.bottom]);
+
+  const applyKeyboardHeight = useCallback((kbHeight) => {
+    const height = kbHeight || 0;
+    rawKeyboardHeightRef.current = height;
+    setIsKeyboardVisible(height > 0);
+    setKeyboardOffset(computeKeyboardOffset(height));
+  }, [computeKeyboardOffset]);
+
+  const handleContainerLayout = (event) => {
+    const { height } = event.nativeEvent.layout;
+    currentContainerHeightRef.current = height;
+    if (rawKeyboardHeightRef.current === 0) {
+      baseContainerHeightRef.current = height;
+    } else if (Platform.OS === 'android') {
+      setKeyboardOffset(computeKeyboardOffset(rawKeyboardHeightRef.current));
+    }
+  };
 
   // Chat Session State
   const [currentSessionId, setCurrentSessionId] = useState(null);
@@ -124,9 +175,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
   // Load messages for a session
   const loadSession = async (sessionId) => {
     if (!sessionId) {
-        setMessages([
-            { id: Date.now(), text: 'Hello! How can I help you today?', isUser: false },
-        ]);
+        setMessages([]);
         setCurrentSessionId(null);
         return;
     }
@@ -136,10 +185,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
       const dbMessages = await getChatMessages(sessionId);
       
       if (dbMessages.length === 0) {
-         // Should typically not happen if session exists, but fallback
-         setMessages([
-            { id: Date.now(), text: 'Hello! How can I help you today?', isUser: false },
-        ]);
+         setMessages([]);
       } else {
           const formattedMessages = dbMessages.map(msg => ({
               id: msg.id,
@@ -183,9 +229,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
           restoreContextTasks();
       } else {
           // New chat
-          setMessages([
-            { id: Date.now(), text: 'Hello! How can I help you today?', isUser: false },
-          ]);
+          setMessages([]);
           setCurrentSessionId(null);
           
           if (taskId) {
@@ -235,9 +279,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
                 await loadSession(existingSession.id);
             } else {
                 setCurrentSessionId(null);
-                setMessages([
-                    { id: Date.now(), text: 'Hello! How can I help you today?', isUser: false },
-                ]);
+                setMessages([]);
             }
         } catch (error) {
           console.error('Error loading task context:', error);
@@ -248,6 +290,38 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
     loadTaskContextAndSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, initialTask]);
+
+  // Track keyboard height so the input bar always stays above the keyboard
+  useEffect(() => {
+    // Sync immediately in case the keyboard was already open when AIView mounted
+    // (e.g. toggling from Note to AI inside TaskDetailScreen).
+    if (Keyboard.isVisible()) {
+      const existingHeight = Keyboard.metrics()?.height || 0;
+      if (existingHeight > 0) {
+        applyKeyboardHeight(existingHeight);
+      }
+    }
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      const kbHeight = e?.endCoordinates?.height || 0;
+      applyKeyboardHeight(kbHeight);
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 50);
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      applyKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [applyKeyboardHeight]);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -409,12 +483,8 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
     }]);
 
     try {
-      // Send message to Claude (with context included)
-      // Note: We should pass previous messages history to Claude for context
-      // Filter out system messages/loading states and map to API format
-      // But for now, passing full 'messages' state is what the original code did (it seems the API wrapper handles it)
-      // The API wrapper expects { text, isUser } objects.
-      const response = await sendMessageToClaude(
+      // Send message to the active AI provider (with context included)
+      const response = await sendMessageToAI(
         messageWithContext, 
         messages.filter(m => !m.type || m.type === 'text'), // Filter out tool usage messages
         systemMessage, 
@@ -497,7 +567,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
   };
 
   const handleNewChat = () => {
-    if (messages.length > 1) {
+    if (messages.length > 0) {
       Alert.alert(
         'New Chat',
         'Start a new chat? The current conversation will be saved.',
@@ -574,10 +644,34 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
   };
 
   return (
-    <ThemedView style={styles.container}>
+    <ThemedView style={styles.container} onLayout={handleContainerLayout}>
       {/* Header */}
       {showHeader && (
         <ThemedView style={styles.header}>
+          <TouchableOpacity
+            style={[
+              styles.providerPill,
+              {
+                backgroundColor: colorScheme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+              },
+            ]}
+            onPress={() => router.push('/ai-settings/api-keys')}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name="sparkles-outline"
+              size={14}
+              color="#0a7ea4"
+            />
+            <ThemedText style={styles.providerPillText} numberOfLines={1}>
+              {activeProvider.shortName} · {activeModelLabel}
+            </ThemedText>
+            <Ionicons
+              name="chevron-down"
+              size={13}
+              color={colorScheme === 'dark' ? '#9BA1A6' : '#687076'}
+            />
+          </TouchableOpacity>
           <View style={styles.headerButtons}>
             <TouchableOpacity 
                 style={styles.headerButton}
@@ -616,15 +710,12 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
       )}
 
       {/* Messages List */}
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-      >
+      <View style={styles.keyboardView} collapsable={false}>
         <ScrollView 
           ref={scrollViewRef}
           style={styles.messagesContainer}
           contentContainerStyle={styles.messagesContent}
+          keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
         >
           {messages.map((message) => (
@@ -837,25 +928,30 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
         {/* Mini Buttons */}
         <ThemedView style={styles.miniButtonsContainer}>
           <TouchableOpacity
+            accessibilityLabel={systemMessage ? 'Prompts, active' : 'Prompts'}
             style={[
               styles.miniButton,
               {
                 backgroundColor: systemMessage 
-                  ? (colorScheme === 'dark' ? '#0a7ea4' : '#0a7ea4') 
+                  ? '#0a7ea4'
                   : (colorScheme === 'dark' ? '#3A3A3A' : '#E0E0E0'),
               },
             ]}
             activeOpacity={0.7}
             onPress={() => setShowPromptsModal(true)}
           >
-            <ThemedText style={[
-              styles.miniButtonText,
-              systemMessage && styles.miniButtonTextActive
-            ]}>
-              Prompts{systemMessage ? ' ✓' : ''}
-            </ThemedText>
+            <Ionicons
+              name="document-text-outline"
+              size={18}
+              color={systemMessage ? '#FFFFFF' : (colorScheme === 'dark' ? '#ECEDEE' : '#11181C')}
+            />
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityLabel={
+              selectedContextTasks.length > 0
+                ? `Context, ${selectedContextTasks.length} selected`
+                : 'Context'
+            }
             style={[
               styles.miniButton,
               {
@@ -867,40 +963,45 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
             activeOpacity={0.7}
             onPress={() => setShowContextModal(true)}
           >
-            <ThemedText style={[
-              styles.miniButtonText,
-              selectedContextTasks.length > 0 && styles.miniButtonTextActive
-            ]}>
-              {selectedContextTasks.length > 0
-                ? `Context (${selectedContextTasks.length})`
-                : 'Context'}
-            </ThemedText>
+            <Ionicons
+              name="layers-outline"
+              size={18}
+              color={selectedContextTasks.length > 0 ? '#FFFFFF' : (colorScheme === 'dark' ? '#ECEDEE' : '#11181C')}
+            />
+            {selectedContextTasks.length > 0 && (
+              <View style={styles.miniButtonBadge}>
+                <Text style={styles.miniButtonBadgeText}>
+                  {selectedContextTasks.length > 9 ? '9+' : selectedContextTasks.length}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityLabel={toolsDisabled ? 'No tools, active' : 'No tools'}
             style={[
               styles.miniButton,
               {
                 backgroundColor: toolsDisabled 
-                  ? (colorScheme === 'dark' ? '#0a7ea4' : '#0a7ea4') 
+                  ? '#0a7ea4'
                   : (colorScheme === 'dark' ? '#3A3A3A' : '#E0E0E0'),
               },
             ]}
             activeOpacity={0.7}
             onPress={() => setToolsDisabled(!toolsDisabled)}
           >
-            <ThemedText style={[
-              styles.miniButtonText,
-              toolsDisabled && styles.miniButtonTextActive
-            ]}>
-              No Tools{toolsDisabled ? ' ✓' : ''}
-            </ThemedText>
+            <Ionicons
+              name="ban-outline"
+              size={18}
+              color={toolsDisabled ? '#FFFFFF' : (colorScheme === 'dark' ? '#ECEDEE' : '#11181C')}
+            />
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityLabel={voiceMode ? 'Voice mode, active' : 'Voice mode'}
             style={[
               styles.miniButton,
               {
                 backgroundColor: voiceMode 
-                  ? (colorScheme === 'dark' ? '#0a7ea4' : '#0a7ea4') 
+                  ? '#0a7ea4'
                   : (colorScheme === 'dark' ? '#3A3A3A' : '#E0E0E0'),
               },
             ]}
@@ -916,19 +1017,24 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
               }
             }}
           >
-            <ThemedText style={[
-              styles.miniButtonText,
-              voiceMode && styles.miniButtonTextActive
-            ]}>
-              Voice Mode{voiceMode ? ' ✓' : ''}
-            </ThemedText>
+            <Ionicons
+              name={voiceMode ? 'volume-high' : 'volume-high-outline'}
+              size={18}
+              color={voiceMode ? '#FFFFFF' : (colorScheme === 'dark' ? '#ECEDEE' : '#11181C')}
+            />
           </TouchableOpacity>
         </ThemedView>
 
         {/* Input Area */}
         <ThemedView style={[
           styles.inputContainer,
-          { paddingBottom: Platform.OS === 'ios' ? 28 : Math.max(insets.bottom + 10, 10) }
+          {
+            paddingBottom: isKeyboardVisible
+              ? 10
+              : Platform.OS === 'ios'
+                ? Math.max(insets.bottom, 20)
+                : Math.max(insets.bottom + 10, 10),
+          },
         ]}>
           <TextInput
             ref={textInputRef}
@@ -945,6 +1051,14 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
             onChangeText={setInputText}
             multiline
             maxLength={1000}
+            onFocus={() => {
+              if (Keyboard.isVisible()) {
+                const existingHeight = Keyboard.metrics()?.height || 0;
+                if (existingHeight > 0) {
+                  applyKeyboardHeight(existingHeight);
+                }
+              }
+            }}
             onSubmitEditing={handleSendMessage}
             returnKeyType="send"
             editable={!isLoading}
@@ -975,7 +1089,8 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
             )}
           </TouchableOpacity>
         </ThemedView>
-      </KeyboardAvoidingView>
+        {keyboardOffset > 0 && <View style={{ height: keyboardOffset }} />}
+      </View>
 
       {/* Prompts Selection Modal */}
       <PromptsSelectionModal
@@ -1028,8 +1143,23 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(0,0,0,0.1)',
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
+  },
+  providerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    flexShrink: 1,
+  },
+  providerPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   headerText: {
     fontSize: 24,
@@ -1156,18 +1286,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   miniButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    width: 36,
+    height: 32,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  miniButtonText: {
-    fontSize: 12,
-    fontWeight: '500',
+  miniButtonBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 14,
+    height: 14,
+    borderRadius: 7,
+    paddingHorizontal: 2,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  miniButtonTextActive: {
-    color: '#FFFFFF',
+  miniButtonBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#0a7ea4',
   },
   cursorLink: {
       // Simulates a View container but for Text nesting

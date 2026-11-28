@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, FlatList, Modal, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import AddTaskModal from '@/components/add-task-modal';
+import QuickAddTaskSheet from '@/components/quick-add-task-sheet';
 import ProjectSelectionModal from '@/components/task-detail/modals/ProjectSelectionModal';
 import SectionSelectionModal from '@/components/task-detail/modals/SectionSelectionModal';
 import TagSelectionModal from '@/components/task-detail/modals/TagSelectionModal';
@@ -830,12 +830,11 @@ export default function ProjectDetailView({ projectId }) {
         </View>
       )}
 
-      {/* Add Task Modal */}
-      <AddTaskModal
+      {/* Quick-add task sheet (TickTick-style composer) */}
+      <QuickAddTaskSheet
         visible={showAddTaskModal}
         onClose={() => setShowAddTaskModal(false)}
         projectId={numericProjectId}
-        projectName={project?.name}
       />
 
       {/* Menu Modal */}

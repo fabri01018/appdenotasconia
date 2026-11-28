@@ -2,6 +2,10 @@ import AISettingsHeader from '@/components/ai-settings/AISettingsHeader';
 import AISettingsNavButton from '@/components/ai-settings/AISettingsNavButton';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import {
+  DEFAULT_AI_PROVIDER_ID,
+  getProviderById,
+} from '@/constants/ai-providers';
 import { AI_SETTING_KEYS, boolFromSetting } from '@/constants/ai-settings';
 import { useSetting } from '@/hooks/use-settings';
 import { useRouter } from 'expo-router';
@@ -11,18 +15,29 @@ import { ScrollView, StyleSheet } from 'react-native';
 export default function AISettingsIndexScreen() {
   const router = useRouter();
 
-  const { value: savedClaudeKey } = useSetting(AI_SETTING_KEYS.CLAUDE_API_KEY);
-  const { value: savedDeepgramKey } = useSetting(AI_SETTING_KEYS.DEEPGRAM_API_KEY);
+  const { value: savedActiveProvider } = useSetting(AI_SETTING_KEYS.ACTIVE_PROVIDER);
+  const activeProvider = getProviderById(savedActiveProvider || DEFAULT_AI_PROVIDER_ID);
+
+  const { value: activeProviderKey } = useSetting(activeProvider.apiKeySettingKey);
+  const { value: activeProviderModel } = useSetting(activeProvider.modelSettingKey);
+  const { value: customBaseUrl } = useSetting(AI_SETTING_KEYS.CUSTOM_BASE_URL);
+
   const { value: savedVoiceMode } = useSetting(AI_SETTING_KEYS.VOICE_MODE_DEFAULT);
   const { value: savedToolsDisabled } = useSetting(AI_SETTING_KEYS.TOOLS_DISABLED_DEFAULT);
   const { value: savedSystemPrompt } = useSetting(AI_SETTING_KEYS.DEFAULT_SYSTEM_PROMPT);
 
-  const apiKeysSummary =
-    savedClaudeKey && savedDeepgramKey
-      ? 'Both keys configured'
-      : savedClaudeKey || savedDeepgramKey
-        ? 'Partially configured'
-        : 'Not configured';
+  const isProviderConfigured = activeProvider.baseUrlSettingKey
+    ? Boolean(customBaseUrl && customBaseUrl.trim())
+    : Boolean(activeProviderKey && activeProviderKey.trim());
+
+  const currentModel =
+    (activeProviderModel && activeProviderModel.trim()) ||
+    activeProvider.defaultModel ||
+    'No model set';
+
+  const apiKeysSummary = isProviderConfigured
+    ? `${activeProvider.shortName} · ${currentModel}`
+    : `${activeProvider.shortName} · Not configured`;
 
   const chatDefaultsSummary = [
     boolFromSetting(savedVoiceMode) ? 'Voice on' : 'Voice off',
@@ -41,13 +56,13 @@ export default function AISettingsIndexScreen() {
 
       <ScrollView style={styles.content}>
         <ThemedText style={styles.subtitle}>
-          Configure AI chat behavior, API keys, and prompts.
+          Configure AI providers, models, API keys, and chat behavior.
         </ThemedText>
 
         <AISettingsNavButton
           icon="key-outline"
           iconColor="#FF9500"
-          title="API Keys"
+          title="Providers & API Keys"
           description={apiKeysSummary}
           onPress={() => router.push('/ai-settings/api-keys')}
         />

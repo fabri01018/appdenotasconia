@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Thinknote</title>
+  <style>
+    :root {
+      --navy: #071738;
+      --text: #111827;
+      --muted: #4b5563;
+      --border: #e5e7eb;
+      --bg: #f9fafb;
+      --card: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    header {
+      background: var(--navy);
+      color: #ffffff;
+      padding: 40px 20px;
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 0.95rem;
+    }
+
+    main {
+      max-width: 780px;
+      margin: 32px auto 64px;
+      padding: 32px 28px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    h2 {
+      margin-top: 28px;
+      margin-bottom: 10px;
+      font-size: 1.25rem;
+      color: var(--navy);
+    }
+
+    h2:first-child {
+      margin-top: 0;
+    }
+
+    p, li {
+      color: var(--text);
+      font-size: 0.98rem;
+    }
+
+    ul {
+      padding-left: 20px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    a {
+      color: #1d4ed8;
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .summary-box {
+      background: #f1f5f9;
+      border-left: 4px solid var(--navy);
+      padding: 14px 18px;
+      border-radius: 6px;
+      margin-bottom: 24px;
+    }
+
+    .summary-box p {
+      margin: 0;
+      color: #1e293b;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-bottom: 40px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Thinknote Privacy Policy</h1>
+    <p>Effective Date: November 25, 2026</p>
+  </header>
+
+  <main>
+    <div class="summary-box">
+      <p>
+        <strong>Short version:</strong> Thinknote is a local-first notes and tasks app. We do not require an account,
+        we do not run ads or tracking analytics, and we do not collect or store your notes on our servers. If you
+        optionally enter your own Anthropic (Claude) or Deepgram API key, your requests are sent directly from your
+        device to those providers.
+      </p>
+    </div>
+
+    <h2>1. Information We Collect</h2>
+    <p>
+      Thinknote (<code>com.fabri1820.thinknote</code>) does <strong>not</strong> require user registration and does
+      <strong>not</strong> collect, transmit, or store personal data on developer-operated servers.
+    </p>
+    <p>All content you create in Thinknote is stored locally on your device, including:</p>
+    <ul>
+      <li>Projects, sections, tasks, subtasks, notes, tags, filters, templates, and snippets.</li>
+      <li>App preferences (such as theme selection and default project/tag settings).</li>
+      <li>AI chat history, custom system prompts, and any optional API keys you choose to enter.</li>
+    </ul>
+
+    <h2>2. Optional Third-Party AI &amp; Voice Services (Bring Your Own Key)</h2>
+    <p>
+      Thinknote works completely offline without any API keys. If you choose to configure optional AI or voice
+      features in <strong>AI Settings</strong> using your own API keys, the app communicates directly from your
+      device with those third-party providers over encrypted connections (HTTPS / WSS):
+    </p>
+    <ul>
+      <li>
+        <strong>Anthropic (Claude API):</strong> When you send an AI chat message, your message, conversation
+        history, custom system prompt, and any workspace items accessed by enabled AI tools (such as projects,
+        sections, tags, or tasks) are transmitted directly to Anthropic's API to generate a response. See
+        <a href="https://www.anthropic.com/privacy" target="_blank" rel="noopener noreferrer">Anthropic's Privacy Policy</a>.
+      </li>
+      <li>
+        <strong>Deepgram:</strong> When you use optional voice transcription or text-to-speech, live microphone
+        audio or response text is transmitted directly to Deepgram's API to perform speech-to-text or
+        text-to-speech processing. See
+        <a href="https://deepgram.com/privacy" target="_blank" rel="noopener noreferrer">Deepgram's Privacy Policy</a>.
+      </li>
+    </ul>
+    <p>
+      Your API keys are stored locally on your device and are only sent to their respective provider to authenticate
+      your requests. We never see, log, or have access to your API keys, prompts, notes, or audio.
+    </p>
+
+    <h2>3. Device Permissions</h2>
+    <p>Thinknote requests the following optional Android permissions:</p>
+    <ul>
+      <li>
+        <strong>Microphone (<code>RECORD_AUDIO</code> &amp; <code>MODIFY_AUDIO_SETTINGS</code>):</strong> Used only
+        when you explicitly tap the voice input button to transcribe speech into text. Audio is never recorded in
+        the background and is not stored on developer servers.
+      </li>
+    </ul>
+
+    <h2>4. Analytics, Advertising, and Data Sharing</h2>
+    <p>
+      Thinknote does not display advertisements, does not use third-party advertising SDKs, does not include
+      behavioral tracking or analytics SDKs, and does not sell or rent your data to any third party.
+    </p>
+
+    <h2>5. Data Retention and Deletion</h2>
+    <p>
+      Because your data is stored locally on your device, you have full control over it at all times. You can:
+    </p>
+    <ul>
+      <li>Edit or delete individual projects, tasks, notes, tags, filters, snippets, and AI chat sessions in the app.</li>
+      <li>Clear saved API keys anytime in <strong>AI Settings &rarr; API Keys</strong>.</li>
+      <li>Erase all local data at once via <strong>Settings &rarr; Clear All Local Data</strong>.</li>
+      <li>Remove all app data completely by uninstalling Thinknote from your device.</li>
+    </ul>
+
+    <h2>6. Children's Privacy</h2>
+    <p>
+      Thinknote is not directed to children under the age of 13, and we do not knowingly collect personal
+      information from children.
+    </p>
+
+    <h2>7. Changes to This Privacy Policy</h2>
+    <p>
+      We may update this Privacy Policy from time to time (for example, if optional cloud sync or new features are
+      added in future versions). Any updates will be posted on this page with an updated effective date.
+    </p>
+
+    <h2>8. Contact Us</h2>
+    <p>
+      If you have any questions about this Privacy Policy or Thinknote, please contact the developer at:
+      <a href="mailto:faencamen@gmail.com">faencamen@gmail.com</a>.
+    </p>
+  </main>
+
+  <footer>
+    &copy; 2026 Thinknote
+  </footer>
+</body>
+</html>
