@@ -595,6 +595,7 @@ const styles = StyleSheet.create({
   settingContent: {
     flex: 1,
     gap: 4,
+    backgroundColor: 'transparent',
   },
   settingDescription: {
     fontSize: 14,
