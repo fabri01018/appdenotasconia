@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createTag, deleteTag, getAllTags } from '../repositories/tags.js';
+import { createTag, deleteTag, getAllTags, updateTag } from '../repositories/tags.js';
 import { useDatabase } from './use-database';
 
 export function useTags() {
@@ -17,10 +17,25 @@ export function useCreateTag() {
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: createTag,
+    mutationFn: ({ name, color }: { name: string; color?: string }) => createTag(name, color),
     onSuccess: () => {
       // Invalidate and refetch tags after creating a new one
       queryClient.invalidateQueries({ queryKey: ['tags'] });
+    },
+  });
+}
+
+export function useUpdateTag() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, name, color }: { id: number; name?: string; color?: string }) =>
+      updateTag(id, { name, color }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tags'] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['task'] });
+      queryClient.invalidateQueries({ queryKey: ['filters'] });
     },
   });
 }
@@ -36,4 +51,3 @@ export function useDeleteTag() {
     },
   });
 }
-

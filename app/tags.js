@@ -1,8 +1,10 @@
 import AddTagModal from '@/components/add-tag-modal';
+import TagColorPicker from '@/components/tag-color-picker';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { DEFAULT_TAG_COLOR, getTagColor, hexToRgba } from '@/constants/tags';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useDeleteTag, useTags } from '@/hooks/use-tags';
+import { useDeleteTag, useTags, useUpdateTag } from '@/hooks/use-tags';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
@@ -11,17 +13,21 @@ export default function TagsScreen() {
   const colorScheme = useColorScheme();
   const { data: tags, isLoading } = useTags();
   const deleteTagMutation = useDeleteTag();
+  const updateTagMutation = useUpdateTag();
   const [showAddTagModal, setShowAddTagModal] = useState(false);
   const [selectedTag, setSelectedTag] = useState(null);
   const [showTagOptions, setShowTagOptions] = useState(false);
+  const [showColorPicker, setShowColorPicker] = useState(false);
 
   const openTagOptions = (tag) => {
     setSelectedTag(tag);
+    setShowColorPicker(false);
     setShowTagOptions(true);
   };
 
   const closeTagOptions = () => {
     setShowTagOptions(false);
+    setShowColorPicker(false);
     setSelectedTag(null);
   };
 
@@ -50,6 +56,19 @@ export default function TagsScreen() {
     );
   };
 
+  const handleChangeColor = async (color) => {
+    if (!selectedTag) return;
+
+    try {
+      await updateTagMutation.mutateAsync({ id: selectedTag.id, color });
+      setSelectedTag({ ...selectedTag, color });
+      closeTagOptions();
+    } catch (error) {
+      Alert.alert('Error', 'Failed to update tag color');
+      console.error('Error updating tag color:', error);
+    }
+  };
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView style={styles.content}>
@@ -61,29 +80,43 @@ export default function TagsScreen() {
           </ThemedView>
         ) : tags && tags.length > 0 ? (
           <View style={styles.tagsList}>
-            {tags.map((tag) => (
-              <View key={tag.id} style={styles.tagItem}>
-                <View style={styles.tagLeftContent}>
-                  <Ionicons 
-                    name="pricetag" 
-                    size={20} 
-                    color="#007AFF" 
-                  />
-                  <ThemedText style={styles.tagName}>{tag.name}</ThemedText>
-                </View>
-                <TouchableOpacity
-                  onPress={() => openTagOptions(tag)}
-                  activeOpacity={0.7}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            {tags.map((tag) => {
+              const tagColor = getTagColor(tag);
+              return (
+                <View
+                  key={tag.id}
+                  style={[
+                    styles.tagItem,
+                    {
+                      backgroundColor: hexToRgba(tagColor, 0.12),
+                      borderColor: hexToRgba(tagColor, 0.28),
+                    },
+                  ]}
                 >
-                  <Ionicons 
-                    name="ellipsis-horizontal" 
-                    size={20} 
-                    color={colorScheme === 'dark' ? '#999' : '#666'} 
-                  />
-                </TouchableOpacity>
-              </View>
-            ))}
+                  <View style={styles.tagLeftContent}>
+                    <Ionicons 
+                      name="pricetag" 
+                      size={20} 
+                      color={tagColor} 
+                    />
+                    <ThemedText style={[styles.tagName, { color: tagColor }]}>
+                      {tag.name}
+                    </ThemedText>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => openTagOptions(tag)}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons 
+                      name="ellipsis-horizontal" 
+                      size={20} 
+                      color={colorScheme === 'dark' ? '#999' : '#666'} 
+                    />
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
           </View>
         ) : (
           <ThemedView style={styles.infoContainer}>
@@ -137,28 +170,58 @@ export default function TagsScreen() {
               {selectedTag?.name ?? 'Tag options'}
             </ThemedText>
 
-            <TouchableOpacity
-              style={[
-                styles.menuItem,
-                deleteTagMutation.isPending && styles.menuItemDisabled
-              ]}
-              onPress={handleDeleteTag}
-              activeOpacity={0.7}
-              disabled={deleteTagMutation.isPending}
-            >
-              <Ionicons
-                name="trash-outline"
-                size={20}
-                color={deleteTagMutation.isPending ? '#999' : '#ff3b30'}
-                style={styles.menuIcon}
+            {showColorPicker ? (
+              <TagColorPicker
+                selectedColor={getTagColor(selectedTag)}
+                onSelect={handleChangeColor}
+                label="Choose a color"
               />
-              <ThemedText style={[
-                styles.menuItemText,
-                { color: deleteTagMutation.isPending ? '#999' : '#ff3b30' }
-              ]}>
-                {deleteTagMutation.isPending ? 'Deleting...' : 'Delete tag'}
-              </ThemedText>
-            </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.menuItem,
+                    updateTagMutation.isPending && styles.menuItemDisabled
+                  ]}
+                  onPress={() => setShowColorPicker(true)}
+                  activeOpacity={0.7}
+                  disabled={updateTagMutation.isPending}
+                >
+                  <View
+                    style={[
+                      styles.colorDot,
+                      { backgroundColor: getTagColor(selectedTag) || DEFAULT_TAG_COLOR },
+                    ]}
+                  />
+                  <ThemedText style={styles.menuItemText}>
+                    Change color
+                  </ThemedText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.menuItem,
+                    deleteTagMutation.isPending && styles.menuItemDisabled
+                  ]}
+                  onPress={handleDeleteTag}
+                  activeOpacity={0.7}
+                  disabled={deleteTagMutation.isPending}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={20}
+                    color={deleteTagMutation.isPending ? '#999' : '#ff3b30'}
+                    style={styles.menuIcon}
+                  />
+                  <ThemedText style={[
+                    styles.menuItemText,
+                    { color: deleteTagMutation.isPending ? '#999' : '#ff3b30' }
+                  ]}>
+                    {deleteTagMutation.isPending ? 'Deleting...' : 'Delete tag'}
+                  </ThemedText>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </Pressable>
       </Modal>
@@ -202,9 +265,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,122,255,0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(0,122,255,0.2)',
   },
   tagLeftContent: {
     flexDirection: 'row',
@@ -215,7 +276,6 @@ const styles = StyleSheet.create({
   tagName: {
     fontSize: 16,
     fontWeight: '500',
-    color: '#007AFF',
   },
   floatingButton: {
     position: 'absolute',
@@ -261,6 +321,12 @@ const styles = StyleSheet.create({
   menuIcon: {
     marginRight: 12,
   },
+  colorDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    marginRight: 12,
+  },
   menuItemText: {
     fontSize: 16,
     fontWeight: '500',
@@ -269,4 +335,3 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
 });
-

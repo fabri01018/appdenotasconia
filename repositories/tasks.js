@@ -193,6 +193,7 @@ export async function getTagsForTasks(taskIds) {
       tagsByTaskId[tag.task_id].push({
         id: tag.id,
         name: tag.name,
+        color: tag.color,
       });
     });
     

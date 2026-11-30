@@ -99,7 +99,8 @@ function PanelShell({ title, onDone, colors, height, children }) {
   );
 }
 
-function Chip({ label, icon, active, onPress, colors }) {
+function Chip({ label, icon, active, onPress, colors, accentColor }) {
+  const activeColor = accentColor || ACCENT;
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -107,9 +108,9 @@ function Chip({ label, icon, active, onPress, colors }) {
       style={[styles.chip, { backgroundColor: active ? colors.chipActive : colors.chip }]}
     >
       {icon ? (
-        <Ionicons name={icon} size={15} color={active ? ACCENT : colors.subtext} style={styles.chipIcon} />
+        <Ionicons name={icon} size={15} color={active ? activeColor : colors.subtext} style={styles.chipIcon} />
       ) : null}
-      <Text style={[styles.chipText, { color: active ? ACCENT : colors.text }]}>{label}</Text>
+      <Text style={[styles.chipText, { color: active ? activeColor : colors.text }]}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -140,6 +141,7 @@ function TagsPanel({ colors, tags, selectedIds, onToggle, onDone, height }) {
               key={tag.id}
               label={`# ${tag.name}`}
               colors={colors}
+              accentColor={tag.color || ACCENT}
               active={selectedIds.includes(tag.id)}
               onPress={() => onToggle(tag.id)}
             />

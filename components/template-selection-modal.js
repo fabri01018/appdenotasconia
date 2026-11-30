@@ -9,6 +9,7 @@ import {
     View,
 } from 'react-native';
 
+import { getTagColor, hexToRgba } from '@/constants/tags';
 import { TEMPLATE_TAG_NAME } from '@/constants/templates';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { getTagsForTasks, getTasksByTagName } from '@/repositories/tasks';
@@ -132,13 +133,16 @@ export default function TemplateSelectionModal({ visible, onClose, onSelectTempl
                             style={[
                               styles.tagChip,
                               {
-                                backgroundColor: colorScheme === 'dark' 
-                                  ? 'rgba(0,122,255,0.2)' 
-                                  : 'rgba(0,122,255,0.1)',
+                                backgroundColor: hexToRgba(
+                                  getTagColor(tag),
+                                  colorScheme === 'dark' ? 0.22 : 0.12
+                                ),
                               },
                             ]}
                           >
-                            <ThemedText style={styles.tagText}>#{tag.name}</ThemedText>
+                            <ThemedText style={[styles.tagText, { color: getTagColor(tag) }]}>
+                              #{tag.name}
+                            </ThemedText>
                           </View>
                         ))}
                       </View>

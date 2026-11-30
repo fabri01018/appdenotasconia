@@ -556,7 +556,10 @@ export default function ProjectDetailView({ projectId }) {
           {tagsByTaskId[task.id] && tagsByTaskId[task.id].filter(tag => tag.name !== PIN_TAG_NAME).length > 0 && (
             <View style={styles.tagsContainer}>
               {tagsByTaskId[task.id].filter(tag => tag.name !== PIN_TAG_NAME).map((tag) => (
-                <View key={tag.id} style={styles.tagItem}>
+                <View
+                  key={tag.id}
+                  style={[styles.tagItem, { backgroundColor: tag.color || '#8B4513' }]}
+                >
                   <ThemedText style={styles.tagText}>{tag.name}</ThemedText>
                 </View>
               ))}

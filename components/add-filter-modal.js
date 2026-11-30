@@ -10,6 +10,7 @@ import {
     View,
 } from 'react-native';
 
+import { getTagColor } from '@/constants/tags';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useCreateFilter, useUpdateFilter } from '@/hooks/use-filters';
 import { useProjects } from '@/hooks/use-projects';
@@ -186,38 +187,43 @@ export default function AddFilterModal({ visible, onClose, editMode = false, ini
               <ThemedText style={styles.emptyText}>No tags available</ThemedText>
             ) : (
               <View style={styles.checkboxContainer}>
-                {tags.map(tag => (
-                  <TouchableOpacity
-                    key={tag.id}
-                    style={[
-                      styles.checkboxItem,
-                      {
-                        backgroundColor: colorScheme === 'dark' ? '#333' : '#f5f5f5',
-                        borderColor: selectedTagIds.includes(tag.id) 
-                          ? '#007AFF' 
-                          : (colorScheme === 'dark' ? '#555' : '#ddd'),
-                      }
-                    ]}
-                    onPress={() => toggleTag(tag.id)}
-                  >
-                    <View style={[
-                      styles.checkbox,
-                      {
-                        borderColor: selectedTagIds.includes(tag.id) 
-                          ? '#007AFF' 
-                          : (colorScheme === 'dark' ? '#666' : '#ccc'),
-                        backgroundColor: selectedTagIds.includes(tag.id) 
-                          ? '#007AFF' 
-                          : 'transparent',
-                      }
-                    ]}>
-                      {selectedTagIds.includes(tag.id) && (
-                        <Ionicons name="checkmark" size={14} color="white" />
-                      )}
-                    </View>
-                    <ThemedText style={styles.checkboxLabel}>{tag.name}</ThemedText>
-                  </TouchableOpacity>
-                ))}
+                {tags.map(tag => {
+                  const tagColor = getTagColor(tag);
+                  const isSelected = selectedTagIds.includes(tag.id);
+                  return (
+                    <TouchableOpacity
+                      key={tag.id}
+                      style={[
+                        styles.checkboxItem,
+                        {
+                          backgroundColor: colorScheme === 'dark' ? '#333' : '#f5f5f5',
+                          borderColor: isSelected
+                            ? tagColor
+                            : (colorScheme === 'dark' ? '#555' : '#ddd'),
+                        }
+                      ]}
+                      onPress={() => toggleTag(tag.id)}
+                    >
+                      <View style={[
+                        styles.checkbox,
+                        {
+                          borderColor: isSelected
+                            ? tagColor
+                            : (colorScheme === 'dark' ? '#666' : '#ccc'),
+                          backgroundColor: isSelected
+                            ? tagColor
+                            : 'transparent',
+                        }
+                      ]}>
+                        {isSelected && (
+                          <Ionicons name="checkmark" size={14} color="white" />
+                        )}
+                      </View>
+                      <View style={[styles.tagColorDot, { backgroundColor: tagColor }]} />
+                      <ThemedText style={styles.checkboxLabel}>{tag.name}</ThemedText>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             )}
           </View>
@@ -366,6 +372,11 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  tagColorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   checkboxLabel: {
     fontSize: 15,

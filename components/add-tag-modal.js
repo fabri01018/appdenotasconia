@@ -9,14 +9,17 @@ import {
     View,
 } from 'react-native';
 
+import { DEFAULT_TAG_COLOR, hexToRgba } from '@/constants/tags';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useCreateTag } from '@/hooks/use-tags';
+import TagColorPicker from './tag-color-picker';
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
 export default function AddTagModal({ visible, onClose }) {
   const colorScheme = useColorScheme();
   const [tagName, setTagName] = useState('');
+  const [tagColor, setTagColor] = useState(DEFAULT_TAG_COLOR);
   const createTagMutation = useCreateTag();
 
   const handleSubmit = async () => {
@@ -26,10 +29,14 @@ export default function AddTagModal({ visible, onClose }) {
     }
 
     try {
-      await createTagMutation.mutateAsync(tagName.trim());
+      await createTagMutation.mutateAsync({
+        name: tagName.trim(),
+        color: tagColor,
+      });
       
       // Reset form
       setTagName('');
+      setTagColor(DEFAULT_TAG_COLOR);
       onClose();
       
       Alert.alert('Success', 'Tag created successfully!');
@@ -41,6 +48,7 @@ export default function AddTagModal({ visible, onClose }) {
 
   const handleClose = () => {
     setTagName('');
+    setTagColor(DEFAULT_TAG_COLOR);
     onClose();
   };
 
@@ -62,7 +70,7 @@ export default function AddTagModal({ visible, onClose }) {
             onPress={handleSubmit} 
             style={[
               styles.saveButton,
-              { backgroundColor: createTagMutation.isPending ? '#ccc' : '#007AFF' }
+              { backgroundColor: createTagMutation.isPending ? '#ccc' : tagColor }
             ]}
             disabled={createTagMutation.isPending}
           >
@@ -73,13 +81,15 @@ export default function AddTagModal({ visible, onClose }) {
         </View>
 
         {/* Tag Info */}
-        <View style={styles.tagInfo}>
+        <View style={[styles.tagInfo, { backgroundColor: hexToRgba(tagColor, 0.12) }]}>
           <Ionicons 
             name="pricetag-outline" 
             size={16} 
-            color={colorScheme === 'dark' ? '#fff' : '#000'} 
+            color={tagColor} 
           />
-          <ThemedText style={styles.tagInfoText}>Create a new tag</ThemedText>
+          <ThemedText style={[styles.tagInfoText, { color: tagColor }]}>
+            Create a new tag
+          </ThemedText>
         </View>
 
         {/* Form */}
@@ -102,6 +112,11 @@ export default function AddTagModal({ visible, onClose }) {
               autoFocus
             />
           </View>
+
+          <TagColorPicker
+            selectedColor={tagColor}
+            onSelect={setTagColor}
+          />
 
           <View style={styles.helpText}>
             <Ionicons 
@@ -155,13 +170,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 12,
-    backgroundColor: 'rgba(0,122,255,0.1)',
     gap: 8,
   },
   tagInfoText: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#007AFF',
   },
   form: {
     flex: 1,
@@ -197,4 +210,3 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 });
-

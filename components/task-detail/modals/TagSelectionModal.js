@@ -1,5 +1,6 @@
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { getTagColor, hexToRgba } from '@/constants/tags';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, FlatList, Modal, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
@@ -53,13 +54,14 @@ export default function TagSelectionModal({
                   renderItem={({ item }) => {
                     const currentTaskTagIds = taskTags.map(t => t.id);
                     const isAlreadyAttached = currentTaskTagIds.includes(item.id);
+                    const tagColor = getTagColor(item);
                     return (
                       <TouchableOpacity
                         style={[
                           styles.tagOption,
                           {
                             backgroundColor: isAlreadyAttached
-                              ? (colorScheme === 'dark' ? 'rgba(0, 122, 255, 0.3)' : 'rgba(0, 122, 255, 0.1)')
+                              ? hexToRgba(tagColor, colorScheme === 'dark' ? 0.3 : 0.12)
                               : 'transparent',
                           }
                         ]}
@@ -70,14 +72,14 @@ export default function TagSelectionModal({
                           <Ionicons 
                             name="pricetag" 
                             size={18} 
-                            color={isAlreadyAttached ? '#888' : '#007AFF'} 
+                            color={isAlreadyAttached ? '#888' : tagColor} 
                           />
                           <ThemedText style={styles.tagOptionText}>{item.name}</ThemedText>
                           {isAlreadyAttached && (
                             <Ionicons 
                               name="checkmark" 
                               size={20} 
-                              color="#007AFF" 
+                              color={tagColor} 
                             />
                           )}
                         </View>

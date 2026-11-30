@@ -329,7 +329,10 @@ export default function FilterDetailView({ filterId }) {
           {tagsByTaskId[task.id] && tagsByTaskId[task.id].filter(tag => tag.name !== PIN_TAG_NAME).length > 0 && (
             <View style={styles.tagsContainer}>
               {tagsByTaskId[task.id].filter(tag => tag.name !== PIN_TAG_NAME).map((tag) => (
-                <View key={tag.id} style={styles.tagItem}>
+                <View
+                  key={tag.id}
+                  style={[styles.tagItem, { backgroundColor: tag.color || '#8B4513' }]}
+                >
                   <ThemedText style={styles.tagText}>{tag.name}</ThemedText>
                 </View>
               ))}
@@ -450,7 +453,10 @@ export default function FilterDetailView({ filterId }) {
             contentContainerStyle={styles.criteriaPillsContainer}
           >
             {filter.tags?.map(tag => (
-              <View key={`tag-${tag.id}`} style={[styles.criteriaPill, styles.criteriaPillTag]}>
+              <View
+                key={`tag-${tag.id}`}
+                style={[styles.criteriaPill, styles.criteriaPillTag, { backgroundColor: tag.color || '#8B4513' }]}
+              >
                 <Ionicons name="pricetag" size={12} color="#fff" />
                 <ThemedText style={styles.criteriaPillText}>{tag.name}</ThemedText>
               </View>
@@ -510,7 +516,14 @@ export default function FilterDetailView({ filterId }) {
             {filter && (filter.tags?.length > 0 || filter.projects?.length > 0) && (
               <View style={styles.emptyCriteria}>
                 {filter.tags?.map(tag => (
-                  <View key={`empty-tag-${tag.id}`} style={[styles.criteriaPill, styles.criteriaPillTag, { marginBottom: 8 }]}>
+                  <View
+                    key={`empty-tag-${tag.id}`}
+                    style={[
+                      styles.criteriaPill,
+                      styles.criteriaPillTag,
+                      { marginBottom: 8, backgroundColor: tag.color || '#8B4513' },
+                    ]}
+                  >
                     <Ionicons name="pricetag" size={12} color="#fff" />
                     <ThemedText style={styles.criteriaPillText}>{tag.name}</ThemedText>
                   </View>
