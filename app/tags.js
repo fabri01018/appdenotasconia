@@ -7,7 +7,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useDeleteTag, useTags, useUpdateTag } from '@/hooks/use-tags';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
 export default function TagsScreen() {
   const colorScheme = useColorScheme();
@@ -18,17 +18,23 @@ export default function TagsScreen() {
   const [selectedTag, setSelectedTag] = useState(null);
   const [showTagOptions, setShowTagOptions] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [draftName, setDraftName] = useState('');
 
   const openTagOptions = (tag) => {
     setSelectedTag(tag);
     setShowColorPicker(false);
+    setIsRenaming(false);
+    setDraftName(tag.name);
     setShowTagOptions(true);
   };
 
   const closeTagOptions = () => {
     setShowTagOptions(false);
     setShowColorPicker(false);
+    setIsRenaming(false);
     setSelectedTag(null);
+    setDraftName('');
   };
 
   const handleDeleteTag = () => {
@@ -54,6 +60,37 @@ export default function TagsScreen() {
         },
       ]
     );
+  };
+
+  const handleRenameTag = async () => {
+    if (!selectedTag) return;
+
+    const trimmed = draftName.trim();
+    if (!trimmed) {
+      Alert.alert('Error', 'Please enter a tag name');
+      return;
+    }
+
+    const duplicate = tags?.some(
+      (tag) => tag.id !== selectedTag.id && tag.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      Alert.alert('Error', 'A tag with that name already exists');
+      return;
+    }
+
+    if (trimmed === selectedTag.name) {
+      setIsRenaming(false);
+      return;
+    }
+
+    try {
+      await updateTagMutation.mutateAsync({ id: selectedTag.id, name: trimmed });
+      closeTagOptions();
+    } catch (error) {
+      Alert.alert('Error', 'Failed to rename tag');
+      console.error('Error renaming tag:', error);
+    }
   };
 
   const handleChangeColor = async (color) => {
@@ -157,72 +194,134 @@ export default function TagsScreen() {
         onRequestClose={closeTagOptions}
       >
         <Pressable style={styles.modalOverlay} onPress={closeTagOptions}>
-          <View
-            style={[
-              styles.menuModalContent,
-              {
-                backgroundColor: colorScheme === 'dark' ? '#2c2c2e' : '#fff',
-              }
-            ]}
-            onStartShouldSetResponder={() => true}
-          >
-            <ThemedText style={styles.menuTitle}>
-              {selectedTag?.name ?? 'Tag options'}
-            </ThemedText>
+            <View
+              style={[
+                styles.menuModalContent,
+                {
+                  backgroundColor: colorScheme === 'dark' ? '#2c2c2e' : '#fff',
+                }
+              ]}
+              onStartShouldSetResponder={() => true}
+            >
+              <ThemedText style={styles.menuTitle}>
+                {selectedTag?.name ?? 'Tag options'}
+              </ThemedText>
 
-            {showColorPicker ? (
-              <TagColorPicker
-                selectedColor={getTagColor(selectedTag)}
-                onSelect={handleChangeColor}
-                label="Choose a color"
-              />
-            ) : (
-              <>
-                <TouchableOpacity
-                  style={[
-                    styles.menuItem,
-                    updateTagMutation.isPending && styles.menuItemDisabled
-                  ]}
-                  onPress={() => setShowColorPicker(true)}
-                  activeOpacity={0.7}
-                  disabled={updateTagMutation.isPending}
-                >
-                  <View
+              {showColorPicker ? (
+                <TagColorPicker
+                  selectedColor={getTagColor(selectedTag)}
+                  onSelect={handleChangeColor}
+                  label="Choose a color"
+                />
+              ) : isRenaming ? (
+                <View style={styles.renameContainer}>
+                  <TextInput
                     style={[
-                      styles.colorDot,
-                      { backgroundColor: getTagColor(selectedTag) || DEFAULT_TAG_COLOR },
+                      styles.renameInput,
+                      {
+                        backgroundColor: colorScheme === 'dark' ? '#333' : '#f5f5f5',
+                        color: colorScheme === 'dark' ? '#fff' : '#000',
+                        borderColor: colorScheme === 'dark' ? '#555' : '#ddd',
+                      }
                     ]}
+                    value={draftName}
+                    onChangeText={setDraftName}
+                    placeholder="Tag name"
+                    placeholderTextColor={colorScheme === 'dark' ? '#888' : '#999'}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={handleRenameTag}
                   />
-                  <ThemedText style={styles.menuItemText}>
-                    Change color
-                  </ThemedText>
-                </TouchableOpacity>
+                  <View style={styles.renameActions}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setDraftName(selectedTag?.name ?? '');
+                        setIsRenaming(false);
+                      }}
+                      style={styles.renameCancelButton}
+                      activeOpacity={0.7}
+                      disabled={updateTagMutation.isPending}
+                    >
+                      <ThemedText style={styles.renameCancelText}>Cancel</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleRenameTag}
+                      style={[
+                        styles.renameSaveButton,
+                        { backgroundColor: updateTagMutation.isPending ? '#ccc' : '#007AFF' },
+                      ]}
+                      activeOpacity={0.7}
+                      disabled={updateTagMutation.isPending}
+                    >
+                      <ThemedText style={styles.renameSaveText}>
+                        {updateTagMutation.isPending ? 'Saving...' : 'Save'}
+                      </ThemedText>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <TouchableOpacity
+                    style={styles.menuItem}
+                    onPress={() => setIsRenaming(true)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons
+                      name="pencil-outline"
+                      size={20}
+                      color={colorScheme === 'dark' ? '#fff' : '#000'}
+                      style={styles.menuIcon}
+                    />
+                    <ThemedText style={styles.menuItemText}>
+                      Rename
+                    </ThemedText>
+                  </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={[
-                    styles.menuItem,
-                    deleteTagMutation.isPending && styles.menuItemDisabled
-                  ]}
-                  onPress={handleDeleteTag}
-                  activeOpacity={0.7}
-                  disabled={deleteTagMutation.isPending}
-                >
-                  <Ionicons
-                    name="trash-outline"
-                    size={20}
-                    color={deleteTagMutation.isPending ? '#999' : '#ff3b30'}
-                    style={styles.menuIcon}
-                  />
-                  <ThemedText style={[
-                    styles.menuItemText,
-                    { color: deleteTagMutation.isPending ? '#999' : '#ff3b30' }
-                  ]}>
-                    {deleteTagMutation.isPending ? 'Deleting...' : 'Delete tag'}
-                  </ThemedText>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
+                  <TouchableOpacity
+                    style={[
+                      styles.menuItem,
+                      updateTagMutation.isPending && styles.menuItemDisabled
+                    ]}
+                    onPress={() => setShowColorPicker(true)}
+                    activeOpacity={0.7}
+                    disabled={updateTagMutation.isPending}
+                  >
+                    <View
+                      style={[
+                        styles.colorDot,
+                        { backgroundColor: getTagColor(selectedTag) || DEFAULT_TAG_COLOR },
+                      ]}
+                    />
+                    <ThemedText style={styles.menuItemText}>
+                      Change color
+                    </ThemedText>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.menuItem,
+                      deleteTagMutation.isPending && styles.menuItemDisabled
+                    ]}
+                    onPress={handleDeleteTag}
+                    activeOpacity={0.7}
+                    disabled={deleteTagMutation.isPending}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={20}
+                      color={deleteTagMutation.isPending ? '#999' : '#ff3b30'}
+                      style={styles.menuIcon}
+                    />
+                    <ThemedText style={[
+                      styles.menuItemText,
+                      { color: deleteTagMutation.isPending ? '#999' : '#ff3b30' }
+                    ]}>
+                      {deleteTagMutation.isPending ? 'Deleting...' : 'Delete tag'}
+                    </ThemedText>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
         </Pressable>
       </Modal>
     </ThemedView>
@@ -333,5 +432,38 @@ const styles = StyleSheet.create({
   },
   menuItemDisabled: {
     opacity: 0.5,
+  },
+  renameContainer: {
+    gap: 16,
+  },
+  renameInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  renameActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+  },
+  renameCancelButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  renameCancelText: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  renameSaveButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  renameSaveText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

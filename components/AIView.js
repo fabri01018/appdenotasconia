@@ -1,4 +1,5 @@
 import AIQuestionMessage from '@/components/ai/AIQuestionMessage';
+import AITypingIndicator from '@/components/ai/AITypingIndicator';
 import ChatHistoryModal from '@/components/chat-history-modal';
 import DevLogModal from '@/components/dev-log-modal';
 import PromptsSelectionModal from '@/components/prompts-selection-modal';
@@ -730,9 +731,7 @@ const AIView = forwardRef(({ taskId, initialTask, initialSystemPrompt, showHeade
             >
               <View style={[styles.messageContent, message.type === 'tool-usage' && styles.messageContentCompact]}>
               {message.text === '...' && !message.isUser ? (
-                <View style={styles.loadingContainer}>
-                  <ActivityIndicator size="small" color={colorScheme === 'dark' ? '#ECEDEE' : '#11181C'} />
-                </View>
+                <AITypingIndicator />
               ) : message.type === 'tool-usage' ? (
                 <View style={styles.toolUsageContainer}>
                     <Ionicons 
@@ -1226,9 +1225,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   userMessageText: {},
-  loadingContainer: {
-    paddingVertical: 8,
-  },
   messageActions: {
     flexDirection: 'row',
     alignItems: 'center',
